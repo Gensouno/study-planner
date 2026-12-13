@@ -2,7 +2,9 @@
 
 本项目为 [yhwlwl/study-planner](https://github.com/yhwlwl/study-planner) 的非官方衍生版。2026-12-13 归档本地表格、任务、日历、统计与启动器修改。保留原版权及 [AGPL-3.0-or-later](LICENSE)。
 
-## macOS 本地测试版 · 0.10.0-alpha.1
+## macOS 本地测试版 · 0.10.0-alpha.2
+
+进入「设置 → 显示」，可以分别调整界面缩放（80%–125%）、文字大小（90%–130%）及字体。下方示例即时更新。「重置缩放和字体」不会改变颜色模式。显示偏好只保存在当前设备的应用或浏览器中，不随计划导出。
 
 新安装不会自动导入 Chrome 表格；迁移前先备份两端。开发需要 Xcode Command Line Tools、Rust stable 和 Node/npm。执行 `npm ci`，再执行 `npm run desktop:build`，输出在 `src-tauri/target/release/bundle/{macos,dmg}`。开发调试为 `npm run desktop:dev`。未使用 Developer ID 或公证；不提供绕过系统安全限制的安装方式。
 

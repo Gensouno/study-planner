@@ -17,7 +17,7 @@ async ({next, event, edited, worker, restart}) => {
     el.click()
     await pause(110)
   }
-  const button = text => click(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===text),text)
+  const button = text => click(()=>[...document.querySelectorAll('button:not(:disabled)')].find(b=>b.textContent.trim()===text),text)
   const nav = text=>click(()=>[...document.querySelectorAll('nav button')].find(b=>b.textContent.includes(text)),text)
   const read = () => new Promise((resolve,reject)=>{
     const req=indexedDB.open('study-planner-db')
@@ -33,6 +33,12 @@ async ({next, event, edited, worker, restart}) => {
     await wait(()=>$('nav'),'启动')
     check(location.protocol==='tauri:' && !navigator.serviceWorker?.controller,'WK / local')
     check(!$('.sidebar a[href*="github.com"]') && $('.sidebar .collapse-button'), 'sidebar navigation')
+    // Keep preferences across a real WebKit process restart, then reset.
+    if (restart) {
+      check(document.documentElement.style.fontFamily.includes('Songti') &&
+        document.documentElement.style.fontSize === '110%' &&
+        document.documentElement.style.getPropertyValue('--ui-zoom') === '1.1', 'display persisted')
+    }
     if(restart) {
       const data=await read()
       check(data.assignments[0].title===edited && data.timer.running && Date.now()>data.timer.startedAt,'restart timer + edit')
@@ -40,8 +46,32 @@ async ({next, event, edited, worker, restart}) => {
       await button('暂停')
       await wait(async()=>!(await read()).timer.running,'pause saved')
       check((await read()).timer.accumulatedSeconds>0,'elapsed')
+      await click('.focus-exit-button')
+      await nav('设置')
+      await click('.display-sample button')
+      check(document.documentElement.style.fontSize === '100%' &&
+        !document.documentElement.style.fontFamily &&
+        document.documentElement.style.getPropertyValue('--ui-zoom') === '1', 'reset display')
     } else {
       await nav('设置')
+      const displayField = label => [...document.querySelectorAll('.display-settings label')]
+        .find(el => el.querySelector('span').textContent === label).querySelector('select')
+      const select = (label, value) => {
+        const element = displayField(label)
+        element.value = value
+        element.dispatchEvent(new Event('change', {bubbles:true}))
+      }
+      await click('.display-sample button')
+      const sampleSize = () => parseFloat(getComputedStyle($('.display-sample span')).fontSize)
+      const beforeSize = sampleSize()
+      select('字体', 'song')
+      select('文字大小', '110')
+      check(sampleSize() > beforeSize && getComputedStyle(displayField('字体')).fontFamily.includes('Songti'), 'font and type size')
+      for (const scale of ['125', '80', '110']) {
+        select('界面缩放', scale)
+        await pause(300)
+        check(Math.abs($('.sidebar').getBoundingClientRect().height - innerHeight) < 2, 'viewport '+scale)
+      }
       const input=await wait(()=>$('input[accept="application/json"]'),'file')
       const upload = plan => {
         const files=new DataTransfer()
@@ -95,7 +125,6 @@ async ({next, event, edited, worker, restart}) => {
       const draft=await wait(()=>$('[placeholder="例如：今晚看完第三章"]'),'input')
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(draft,'新录入练习')
       draft.dispatchEvent(new Event('input',{bubbles:true}))
-      await pause(100)
       await button('保存到录入')
       await wait(async()=>JSON.stringify((await read()).intakeBatches).includes('新录入练习'),'intake')
       await nav('今日')

@@ -33,3 +33,4 @@
 - M05：build/macos-preview；PR 限只读权限，分 Web 和 macOS 验证，不发布；打包含 LICENSE，不调用签名身份。干净源码安装 Web 29 文件 149 项、双构建及体积门禁通过；Rust fmt、clippy、3 项、禁止 TCP/UDP 外连的 WK 双进程验证、APP/DMG 生成和镜像只读挂载核对通过。工作流 YAML 解析通过；首次核对 PR #3 时，GitHub Actions 未返回运行记录。
 - M06：docs/macos-cutover，已核对源表格和目标空间、导入后逐项比对、WK 进程重启回读及安装版冷启动。旧按需服务已停用，Chrome 启动器与回退说明已归档。实验归档另行移除。仅本机保存迁移证据。
 - U01：按指定范围移除侧栏仓库入口，保留同步状态、折叠按钮及使用教程中的源码链接。
+- U02：feat/display-settings，按指定范围更新独立版至 0.10.0-alpha.2。颜色模式保持原有行为，字号、字体与缩放按设备记忆。已核对安装包和旧版回退副本；具体测试见 TESTING.md。没有变更计划 schema 或进入下一开发阶段。

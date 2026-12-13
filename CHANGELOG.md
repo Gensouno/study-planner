@@ -1,4 +1,8 @@
 # 变更日志
+## v0.10.0-alpha.2 · 2026-12-13
+- 设置 → 显示：界面缩放、独立文字大小、字体、预览和一键重置。仅本机记忆，不写入学习计划。
+- 移除侧栏 GitHub 跳转。使用教程中的源码链接保留。
+
 ## v0.10.0-alpha.1 · 2026-12-13
 [预览版源码](https://github.com/Gensouno/study-planner/tree/v0.10.0-alpha.1) · [验收报告](docs/ACCEPTANCE-macos-alpha.md)
 

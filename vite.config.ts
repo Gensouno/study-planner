@@ -7,6 +7,26 @@ import { localOfflineFallback } from './scripts/local-offline.mjs'
 export default defineConfig(({ mode }) => ({
   ...(mode === 'local-offline' ? { base: '/_planner_offline/' } : {}),
   ...(mode === 'desktop' ? { envPrefix: 'STUDY_DESKTOP_PUBLIC_', clearScreen: false } : {}),
+  // Resolve existing px type sizes against the user's root text size.
+  // Layout dimensions stay in px so text scaling is independent of zoom.
+  css: {
+    postcss: {
+      plugins: [{
+        postcssPlugin: 'planner-relative-type',
+        Once(root) {
+          root.walkDecls(decl => {
+            if (decl.prop === 'font-size') {
+              decl.value = decl.value.replace(/(\d+(?:\.\d+)?)px\b/g, (_, px) => Number(px) / 16 + 'rem')
+            }
+            // CSS zoom also magnifies viewport units. Keep sticky sidebars,
+            // dialogs and full-screen views within the actual window.
+            decl.value = decl.value.replace(/\b\d+(?:\.\d+)?d?v[hw]\b/g, size =>
+              `calc(${size} / var(--ui-zoom, 1))`)
+          })
+        },
+      }],
+    },
+  },
   plugins: [
     ...(mode === 'local-api' ? [localPlanApi(), localOfflineFallback()] : []),
     react(),
