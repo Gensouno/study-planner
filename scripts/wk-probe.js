@@ -98,6 +98,19 @@ async ({next, event, edited, worker, restart}) => {
         await pause(300)
         check(Math.abs($('.sidebar').getBoundingClientRect().height - innerHeight) < 2, 'viewport '+scale)
       }
+      const toolbar = $('.main-area > .topbar')
+      window.scrollTo({ top: 420, behavior: 'instant' })
+      await wait(() => window.scrollY >= 200, 'settings scrolled')
+      check(Math.abs(toolbar.getBoundingClientRect().top) < 1 &&
+        parseFloat(getComputedStyle($('.page-heading')).opacity) === 1 &&
+        getComputedStyle($('.mac-toolbar-glass')).pointerEvents === 'none', 'sticky glass toolbar')
+      const action = $('.topbar-actions [aria-label*="计划"]')
+      const rect = action.getBoundingClientRect()
+      check(action.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)), 'toolbar actions still clickable')
+      await click('.mac-sidebar-toggle')
+      check(Math.abs(toolbar.getBoundingClientRect().top) < 1 && Math.abs(toolbar.getBoundingClientRect().left) < 1, 'sticky toolbar with sidebar hidden')
+      await click('.mac-sidebar-toggle')
+      window.scrollTo({ top: 0, behavior: 'instant' })
       const input=await wait(()=>$('input[accept="application/json"]'),'file')
       const upload = plan => {
         const files=new DataTransfer()

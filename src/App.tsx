@@ -1156,6 +1156,7 @@ export default function App() {
       {mobileNav && <button className="mobile-overlay" onClick={() => setMobileNav(false)} aria-label="关闭菜单"/>}
       <main ref={mainAreaRef} className="main-area">
         <header className="topbar">
+          {desktop && <div className="mac-toolbar-glass" aria-hidden="true"><span/><span/><span/></div>}
           {!desktop && <button className="icon-button mobile-menu" aria-label="打开菜单" onClick={() => setMobileNav(true)}><Menu size={21}/></button>}
           <div className="page-heading"><h1>{navItems.find(n => n.id === page)?.label}</h1><span>{tutorialActive ? format(parseISO(effectiveToday), 'yyyy年M月d日') : format(new Date(), 'yyyy年M月d日')}</span></div>
           {desktop && <div className="mac-toolbar-drag" data-tauri-drag-region aria-hidden="true"/>}

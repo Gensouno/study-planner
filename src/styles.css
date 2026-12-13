@@ -2641,15 +2641,51 @@ body{
 .mac-sidebar-resize:focus-visible::after,
 .mac-shell[data-sidebar-resizing] .mac-sidebar-resize::after { background: var(--primary); }
 .mac-shell[data-sidebar-resizing] { cursor: col-resize; user-select: none; }
+/* Clip sideways overflow without creating a scrolling ancestor for the sticky toolbar. */
+html.mac-window,
+.mac-window body,
+.mac-window #root { overflow-x: clip; }
+html.mac-window { scroll-padding-top: calc(60px / var(--ui-zoom, 1)); }
+
 .mac-shell .topbar {
   height: var(--mac-toolbar-height);
   min-height: 0;
   padding: 0 21px;
   gap: 10px;
-  background: var(--bg);
+  background: transparent;
   border: 0;
   backdrop-filter: none;
 }
+.mac-toolbar-glass {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.mac-toolbar-glass > span, .mac-toolbar-glass::after {
+  position: absolute;
+  inset: 0;
+}
+.mac-toolbar-glass > span {
+  -webkit-backdrop-filter: blur(var(--frost-radius));
+  backdrop-filter: blur(var(--frost-radius));
+  -webkit-mask-image: linear-gradient(#000 var(--frost-hold), transparent var(--frost-end));
+  mask-image: linear-gradient(#000 var(--frost-hold), transparent var(--frost-end));
+}
+/* Stack three fading levels to approximate a continuous blur ramp. */
+.mac-toolbar-glass > span:nth-child(1) { --frost-radius: 4px; --frost-hold: 58%; --frost-end: 100%; }
+.mac-toolbar-glass > span:nth-child(2) { --frost-radius: 10px; --frost-hold: 33%; --frost-end: 87%; }
+.mac-toolbar-glass > span:nth-child(3) { --frost-radius: 19px; --frost-hold: 12%; --frost-end: 68%; }
+.mac-toolbar-glass::after {
+  content: '';
+  background: linear-gradient(
+    color-mix(in srgb, var(--bg) 94%, transparent),
+    color-mix(in srgb, var(--bg) 85%, transparent) 48%,
+    color-mix(in srgb, var(--bg) 36%, transparent) 78%,
+    transparent
+  );
+}
+[data-theme="dark"] .mac-shell .page-heading { color: var(--text); }
 .mac-sidebar-hidden .topbar { padding-left: calc(135px / var(--ui-zoom, 1)); }
 .mac-toolbar-drag { flex: 1 1 auto; align-self: stretch; min-width: 12px; }
 .mac-utility-drag {
