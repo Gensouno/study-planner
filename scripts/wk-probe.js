@@ -12,6 +12,7 @@ async ({next, event, edited, worker, restart}) => {
     throw Error('timeout: '+label)
   }
   const click = async (s,label=s) => {
+    document.title='WK-STEP:'+label
     const el = await wait(()=>typeof s==='string'?$(s):s(),label)
     el.click()
     await pause(110)
@@ -74,6 +75,7 @@ async ({next, event, edited, worker, restart}) => {
       field.dispatchEvent(new Event('input',{bubbles:true}))
       await button('保存修改')
       await wait(async()=>(await read()).assignments[0].title===edited,'edited')
+      document.title='WK-STEP:worker'
       const answer=await new Promise((resolve,reject)=>{
         const w=new Worker('/assets/'+worker,{type:'module'})
         w.onmessage=e=>{w.terminate();resolve(e.data)}

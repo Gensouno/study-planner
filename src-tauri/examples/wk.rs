@@ -48,9 +48,13 @@ fn main() {
         .invoke_handler(tauri::generate_handler![save_document, print_report])
         .setup(move |app| {
             shell::window(app)?
+                .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
                 .visible(false)
                 .focused(false)
                 .on_document_title_changed(|w, title| {
+                    if title.starts_with("WK-STEP:") {
+                        eprintln!("{title}");
+                    }
                     if let Some(result) = title.strip_prefix("WK-RESULT:") {
                         println!("{result}");
                         w.app_handle()
@@ -59,6 +63,7 @@ fn main() {
                 })
                 .on_page_load(move |window, event| {
                     if event.event() == PageLoadEvent::Finished {
+                        eprintln!("WebView loaded");
                         window.eval(&script).unwrap();
                     }
                 })

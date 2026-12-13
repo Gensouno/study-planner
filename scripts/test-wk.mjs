@@ -15,7 +15,7 @@ const {next} = prepareLocalPlanBatch(before, {
   tasks:[{id:'lesson',groupId:'unit',title:'合成练习',estimatedMinutes:25,scheduledDate:today}],
   goals:[{title:'合成目标',linkedTaskGroupIds:['unit']}],
 })
-const event = {id:'change',type:'assignment-change',action:'reschedule',title:'合成调整',description:'',
+const event = {id:'change',type:'future-replanning',action:'repair',title:'合成调整',description:'',
   affectedDates:[today],affectedGoalIds:[],affectedGroupIds:['unit'],affectedAssignmentIds:['lesson'],createdAt:new Date().toISOString()}
 next.planVersions = [createPlanVersion(before,next,event,'合成版本')]
 next.conflictBackups = [JSON.stringify(before)]
@@ -25,6 +25,6 @@ const edited = '验收-' + randomUUID().slice(0,8)
 for (const restart of [false,true]) {
   const input = '(' + probe + ')(' + JSON.stringify({next,event,edited,worker,restart}) + ')'
   const run = spawnSync('src-tauri/target/release/examples/wk',[],{input,encoding:'utf8',timeout:55000})
-  console.log(run.stdout,run.stderr)
+  console.log(run.status,run.stdout,run.stderr)
   if(run.status!==0 || !run.stdout.includes('PASS')) process.exit(1)
 }
