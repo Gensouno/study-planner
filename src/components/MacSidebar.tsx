@@ -74,7 +74,7 @@ export function MacSidebarResize({ width, onResize }: { width: number; onResize:
   }
   return <div className="mac-sidebar-resize" role="separator" tabIndex={0} aria-label="调整侧边栏宽度"
     aria-controls="planner-sidebar" aria-orientation="vertical" aria-valuemin={minWidth}
-    aria-valuemax={maxWidth} aria-valuenow={preview ?? width} title="拖动调整宽度，双击恢复默认"
+    aria-valuemax={maxWidth} aria-valuenow={preview ?? width} aria-description="方向键调整宽度，双击恢复默认"
     onPointerDown={begin} onPointerMove={move} onPointerUp={end} onLostPointerCapture={end}
     onDoubleClick={() => onResize(initial.width)}
     onKeyDown={e => {

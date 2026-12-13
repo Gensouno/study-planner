@@ -2630,16 +2630,18 @@ body{
   cursor: col-resize;
   touch-action: none;
 }
-.mac-sidebar-resize::after {
+.mac-sidebar-resize:focus { outline: none; }
+.mac-shell:not([data-sidebar-resizing]) .mac-sidebar-resize:focus-visible::after {
   position: absolute;
-  inset: 0 auto 0 4px;
+  top: 50%;
+  left: 4px;
   width: 2px;
+  height: 28px;
+  transform: translateY(-50%);
+  border-radius: 2px;
   content: '';
-  background: transparent;
+  background: var(--muted);
 }
-.mac-sidebar-resize:hover::after,
-.mac-sidebar-resize:focus-visible::after,
-.mac-shell[data-sidebar-resizing] .mac-sidebar-resize::after { background: var(--primary); }
 .mac-shell[data-sidebar-resizing] { cursor: col-resize; user-select: none; }
 /* The document and chrome stay still; only the right-hand scrolling box
    accepts vertical elasticity. Its content can pass under the glass. */
@@ -2653,10 +2655,14 @@ html.mac-window:has(.mac-shell) { overflow: hidden; }
 .mac-page-scroll {
   position: absolute;
   inset: 0;
-  padding-top: var(--mac-toolbar-height);
   scroll-padding-top: var(--mac-toolbar-height);
   overflow: hidden auto;
   overscroll-behavior-y: contain;
+}
+.mac-page-scroll::before {
+  content: '';
+  display: block;
+  height: var(--mac-toolbar-height);
 }
 .mac-page-scroll:focus-visible { outline-offset: -2px; }
 .mac-window:has(.modal-backdrop) .mac-page-scroll { overflow-y: hidden; }
@@ -2702,6 +2708,8 @@ html.mac-window:has(.mac-shell) { overflow: hidden; }
   );
 }
 [data-theme="dark"] .mac-shell .page-heading { color: var(--text); }
+/* Its sticky inset tracks the actual toolbar, rather than the old Web title bar. */
+.mac-shell .task-hub-toolbar { top: var(--mac-toolbar-height); }
 .mac-sidebar-hidden .topbar { padding-left: calc(135px / var(--ui-zoom, 1)); }
 .mac-toolbar-drag { flex: 1 1 auto; align-self: stretch; min-width: 12px; }
 .mac-utility-drag {
@@ -2715,6 +2723,7 @@ html.mac-window:has(.mac-shell) { overflow: hidden; }
   .mac-shell, .mac-shell.mac-sidebar-hidden { display: block; }
   html.mac-window:has(.mac-shell) { overflow: visible; }
   .mac-shell .main-area { height: auto; }
-  .mac-page-scroll { position: static; overflow: visible; padding: 0; }
+  .mac-page-scroll { position: static; overflow: visible; }
+  .mac-page-scroll::before { display: none; }
   .mac-sidebar-toggle, .mac-utility-drag { display: none; }
 }

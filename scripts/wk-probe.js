@@ -98,6 +98,17 @@ async ({next, event, edited, worker, restart}) => {
         await pause(300)
         check(Math.abs($('.sidebar').getBoundingClientRect().height - innerHeight) < 2, 'viewport '+scale)
       }
+      await nav('任务')
+      const taskBar = await wait(() => $('.task-hub-toolbar'), 'task toolbar')
+      const summary = await wait(() => $('.task-inbox-summary'), 'task summary')
+      await pause(320)
+      const topbar = $('.main-area > .topbar')
+      check(taskBar.getBoundingClientRect().top >= topbar.getBoundingClientRect().bottom &&
+        taskBar.getBoundingClientRect().bottom <= summary.getBoundingClientRect().top, 'task toolbar does not overlap summary')
+      await button('任务组')
+      check(Boolean($('.task-hub-toolbar .toggle-label')), 'group toolbar')
+      await nav('设置')
+      await pause(320)
       const toolbar = $('.main-area > .topbar')
       const scroller = $('.mac-page-scroll')
       const scroll = top => scroller.scrollTo({ top, behavior: 'instant' })

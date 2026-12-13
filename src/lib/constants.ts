@@ -1,2 +1,2 @@
-export const APP_VERSION = import.meta.env.MODE === 'desktop' ? '0.10.0-alpha.6' : '0.9.3'
+export const APP_VERSION = import.meta.env.MODE === 'desktop' ? '0.10.0-alpha.7' : '0.9.3'
 export const GITHUB_REPO_URL = 'https://github.com/yhwlwl/study-planner'
