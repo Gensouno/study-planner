@@ -1,0 +1,182 @@
+/* 学习热力图：共享整段计划的色阶，每个自然月固定七列。 */
+.study-heatmap {
+  --heat-ink: #586a84;
+  --heat-muted: #6b7b92;
+  --heat-empty: #edf2f8;
+  --heat-accent: var(--primary);
+  --heat-1: #d7e7ff;
+  --heat-2: #a6caff;
+  --heat-3: #72a8f8;
+  --heat-4: #306ccf;
+  --heat-5: #164eae;
+  font-variant-numeric: tabular-nums;
+  scroll-margin-bottom: 24px;
+}
+.study-heatmap[data-metric="completion"] {
+  --heat-accent: #067967;
+  --heat-1: #d2f4ed;
+  --heat-2: #97e2d2;
+  --heat-3: #58c6ae;
+  --heat-4: #067d68;
+  --heat-5: #056554;
+}
+.study-heatmap > header {
+  align-items: center;
+  margin: 0 0 18px;
+}
+.study-heatmap > header p { color: var(--heat-muted); }
+.study-heatmap .stats-panel-actions { gap: 14px; }
+.study-heatmap .stats-segmented button { font-size: 13px; }
+.study-heatmap .stats-segmented .active { color: var(--heat-accent); }
+.heat-pager { display: flex; gap: 3px; align-items: center; }
+.heat-pager button {
+  display: inline-grid;
+  place-items: center;
+  padding: 0 7px;
+  min-width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+.heat-pager button:enabled:hover { background: var(--primary-soft); color: var(--primary); }
+.heat-months {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  column-gap: clamp(32px, 3.8vw, 62px);
+  padding: 17px 0 18px;
+  border-block: 1px solid var(--line);
+}
+.heat-month { position: relative; }
+.heat-month:only-child { width: min(100%, 600px); justify-self: center; }
+.heat-month + .heat-month::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 clamp(-31px, -1.9vw, -16px);
+  border-left: 1px solid var(--line);
+}
+.heat-month-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.heat-month-heading h4 { font-size: 15px; margin: 0; white-space: nowrap; }
+.heat-month-heading span { font-size: 12px; color: var(--heat-ink); }
+.stats-heatmap {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.heat-weekday, .heat-outside {
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  color: var(--heat-muted);
+}
+.heat-weekday { height: 24px; font-weight: 550; }
+.heat-outside { opacity: .55; }
+.heat-day, .heat-outside { height: clamp(34px, 4.6vh, 46px); }
+.heat-day {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 0;
+  position: relative;
+  font-size: 14px;
+  line-height: 1;
+  font-weight: 550;
+  white-space: nowrap;
+  color: var(--heat-ink);
+  border: 0;
+  border-radius: 8px;
+}
+.study-heatmap [data-level="0"] { background: var(--heat-empty); }
+.study-heatmap [data-level="1"] { background: var(--heat-1); color: #193f68; }
+.study-heatmap [data-level="2"] { background: var(--heat-2); color: #103456; }
+.study-heatmap [data-level="3"] { background: var(--heat-3); color: #0c2847; }
+.study-heatmap [data-level="4"] { background: var(--heat-4); color: white; }
+.study-heatmap [data-level="5"] { background: var(--heat-5); color: white; }
+.study-heatmap .heat-day[data-future] {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--heat-muted);
+}
+.heat-day[data-planned]::after, .heat-planned-key {
+  content: "";
+  border-radius: 50%;
+  background: currentColor;
+  width: 4px;
+  height: 4px;
+}
+.heat-day[data-planned]::after {
+  position: absolute;
+  bottom: 4px;
+  opacity: .85;
+}
+.heat-day[aria-current] { outline: 2px solid var(--heat-accent); outline-offset: 1px; }
+.heat-day[aria-current][data-level="0"] { background: var(--surface); color: var(--heat-accent); font-weight: 750; }
+.heat-day:is(:hover,:focus-visible) {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+  z-index: 2;
+}
+.heat-tooltip {
+  display: none;
+  flex-direction: column;
+  position: absolute;
+  pointer-events: none;
+  bottom: calc(100% + 9px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 11px 14px;
+  background: #15243a;
+  box-shadow: 0 6px 18px #08182c30;
+  border-radius: 10px;
+  color: #dce7f7;
+  font-size: 12px;
+  line-height: 1.65;
+  font-weight: 450;
+  text-align: left;
+}
+.heat-tooltip strong { color: white; font-size: 13px; margin-bottom: 3px; }
+.heat-day:hover .heat-tooltip,
+.heat-months:not(:has(.heat-day:hover)) .heat-day:focus-visible .heat-tooltip { display: flex; }
+.heat-day[data-tip-below] .heat-tooltip { top: calc(100% + 9px); bottom: auto; }
+.heat-day:is(:nth-child(7n+1),:nth-child(7n+2)) .heat-tooltip { left: 0; transform: none; }
+.heat-day:is(:nth-child(7n),:nth-child(7n+6)) .heat-tooltip { left: auto; right: 0; transform: none; }
+.heat-legend, .heat-legend > div, .heat-scale { display: flex; align-items: center; }
+.heat-legend {
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 14px;
+  font-size: 12px;
+  color: var(--heat-ink);
+}
+.heat-legend > div { gap: 7px; }
+.heat-legend > div:last-child > span:first-child { margin-right: 6px; }
+.heat-today-key { width: 13px; height: 13px; border-radius: 4px; border: 2px solid var(--heat-accent); }
+.heat-planned-key { margin-left: 10px; width: 6px; height: 6px; }
+.heat-scale { gap: 3px; }
+.heat-scale i { width: 17px; height: 13px; border-radius: 3px; }
+
+[data-theme="dark"] .study-heatmap {
+  --surface: #111b2e;
+  --surface-2: #162238;
+  --text: #e7edf7;
+  --line: #2a3950;
+  --heat-ink: #c7d3e6;
+  --heat-muted: #a4b3c9;
+  --heat-empty: #25344d;
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--text);
+}
+[data-theme="dark"] .study-heatmap[data-metric="completion"] { --heat-accent: #47cbb1; }
+[data-theme="dark"] .study-heatmap .stats-segmented { background: var(--surface-2); }
+[data-theme="dark"] .study-heatmap .stats-segmented button { color: var(--heat-ink); }
+[data-theme="dark"] .study-heatmap .stats-segmented .active { color: var(--heat-accent); background: var(--heat-empty); }

@@ -2,6 +2,8 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
 import App from './App'
+import { localTables } from './lib/use-local-plan-api'
+import { TableBoundary } from './components/TableBoundary'
 import { AppProvider } from './AppContext'
 import { AnalyticsObserver } from './components/AnalyticsObserver'
 import { AnalyticsExtensions } from './components/AnalyticsExtensions'
@@ -16,28 +18,32 @@ import { AppErrorBoundary } from './components/AppErrorBoundary'
 import './analytics.css'
 import './feedback-admin.css'
 
-const updateServiceWorker = registerSW({ immediate: true, onNeedRefresh: announcePwaUpdate })
-configurePwaUpdater(updateServiceWorker)
-initializeAnalytics()
-installVisitLogRetry()
+if (!localTables) {
+  const updateServiceWorker = registerSW({ immediate: true, onNeedRefresh: announcePwaUpdate })
+  configurePwaUpdater(updateServiceWorker)
+  initializeAnalytics()
+  installVisitLogRetry()
+}
+
+const app = <>
+  <TutorialRuntimeGuard />
+  {!localTables && <AnalyticsObserver />}
+  {!localTables && <AnalyticsExtensions />}
+  <DataResetCompatibilityGuard />
+  <EmailVerificationBanner />
+  <FeedbackNotificationObserver />
+  <App />
+</>
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <AppErrorBoundary>
-      <PwaInstallPrompt />
+      {!localTables && <PwaInstallPrompt />}
       <AppProvider>
-        <TutorialRuntimeGuard />
-        <AnalyticsObserver />
-        <AnalyticsExtensions />
-        <DataResetCompatibilityGuard />
-        <EmailVerificationBanner />
-        <FeedbackNotificationObserver />
-        <App />
+        {localTables ? <TableBoundary>{app}</TableBoundary> : app}
       </AppProvider>
     </AppErrorBoundary>
   </StrictMode>
 )
 
-// Log shortly after the first paint. A deterministic timer is more reliable on
-// mobile/PWA browsers than waiting indefinitely for an idle callback.
-globalThis.setTimeout(() => { void recordPageVisit() }, 700)
+if (!localTables) globalThis.setTimeout(() => { void recordPageVisit() }, 700)

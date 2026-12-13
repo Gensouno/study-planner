@@ -7,7 +7,7 @@ import type { AppState, IntakeBatch, IntakeTaskGroupDraft, NewTaskDraft, PlanCha
 import { useApp } from '../AppContext'
 import { dateRange, getCapacity, todayISO } from '../lib/date'
 import {
-  buildIntakeCsvTemplate, intakeDraftIssues, intakeDraftSignature, intakeImportFields, intakeSummary, parsePastedText,
+  buildIntakeCsvTemplate, editImportRow, intakeDraftIssues, intakeDraftSignature, intakeImportFields, intakeSummary, isIntakeGroup, parsePastedText,
   readIntakeFile, rebuildImportResult, remapIntakeTable, splitSessionCount, validateImportedDraft,
   type IntakeImportField, type IntakeImportResult, type IntakeImportReviewRow,
 } from '../lib/intake'
@@ -31,7 +31,7 @@ function minutesText(minutes: number) {
 
 function emptyDraft(state: AppState): TaskGroupDraft {
   return {
-    title: '', subject: state.settings.customSubjects[0] ?? '其他', priority: 3, unitMinutes: 30,
+    kind: 'group', emptyGroup: true, title: '', subject: state.settings.customSubjects[0] ?? '其他', priority: 3, unitMinutes: 30,
     activityType: 'normal', highIntensity: false, countInStats: true, quantity: 1, goalIds: [],
     recurring: false, allowSplit: false, prerequisiteGroupIds: [],
   }
@@ -54,7 +54,7 @@ export function IntakePage({ onPrepared, onNavigate, onAddTask, addRequest, onAd
   onTutorialBlocked?: (message?: string) => void
 }) {
   const {
-    state, canUndo, undo, updateSettings, createIntakeBatch, duplicateIntakeBatch, updateIntakeBatch, addIntakeSingleTask, addIntakeTaskGroup, updateIntakeSingleTask, updateIntakeTaskGroup,
+    state, canUndo, undo, updateSettings, createIntakeBatch, duplicateIntakeBatch, updateIntakeBatch, importIntakeDrafts, addIntakeSingleTask, addIntakeTaskGroup, updateIntakeTaskGroup,
     removeIntakeTaskGroup, deleteIntakeBatch, prepareIntakeBatch, resetAll,
   } = useApp()
   const activeBatches = useMemo(() => state.intakeBatches.filter(batch => batch.status !== 'archived'), [state.intakeBatches])
@@ -64,9 +64,9 @@ export function IntakePage({ onPrepared, onNavigate, onAddTask, addRequest, onAd
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingItem, setEditingItem] = useState<IntakeTaskGroupDraft>()
   const [singleDialogOpen, setSingleDialogOpen] = useState(false)
-  const [editingSingle, setEditingSingle] = useState<IntakeTaskGroupDraft>()
   const [dialogBatchId, setDialogBatchId] = useState<string>()
   const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [scheduleError, setScheduleError] = useState<{ batchId: string; text: string }>()
   const [pasteOpen, setPasteOpen] = useState(false)
   const [pasteText, setPasteText] = useState('')
   const [importResult, setImportResult] = useState<IntakeImportResult>()
@@ -100,7 +100,7 @@ export function IntakePage({ onPrepared, onNavigate, onAddTask, addRequest, onAd
   }, [tutorialNaturalEntry, tutorialStep, active?.id, tutorialText])
   const pendingItems = active?.taskGroups.filter(item => !item.appliedAt) ?? []
   const tutorialUnlinkedItem = tutorialCanLinkGoal ? pendingItems.find(item => item.kind !== 'single' && !item.goalIds.includes(TUTORIAL_NEW_GOAL_ID)) : undefined
-  const summary = intakeSummary(active?.taskGroups ?? [])
+  const summary = intakeSummary(active?.taskGroups ?? [], state.goals)
   const capacity = dateRange(state.settings.startDate, state.settings.endDate)
     .reduce((sum, date) => sum + getCapacity(state, date) * state.settings.targetUtilization, 0)
   const existingPendingMinutes = state.assignments.filter(item => item.status !== 'done')
@@ -119,7 +119,14 @@ export function IntakePage({ onPrepared, onNavigate, onAddTask, addRequest, onAd
   }, [pendingItems])
   const duplicateCount = pendingItems.filter(item => duplicateSignatures.has(intakeDraftSignature(item))).length
   const deadlineCount = pendingItems.filter(item => item.desiredDate || item.latestDate || item.recurring).length
-  const linkedGoalCount = pendingItems.filter(item => item.goalIds.length || item.goalTitle || item.desiredDate || item.latestDate).length
+  const groupOptions = Array.from(new Set([
+    ...state.taskGroups.filter(group => group.status !== 'archived' && !group.hiddenStandalone && !group.recurring).map(group => group.title),
+    ...pendingItems.filter(isIntakeGroup).map(item => item.title),
+  ]))
+  const goalOptions = Array.from(new Set([
+    ...state.goals.filter(goal => goal.status !== 'archived').map(goal => goal.title),
+    ...pendingItems.filter(item => item.kind === 'goal').map(item => item.title),
+  ]))
   const availabilityConfirmed = state.settings.setupProgress?.availabilityConfirmed ?? Boolean(state.assignments.length)
   const setupStep = state.settings.setupProgress?.currentStep ?? 1
   const setSetupStep = (currentStep: 1 | 2 | 3 | 4) => updateSettings({ setupProgress: { ...(state.settings.setupProgress ?? {}), currentStep } })
@@ -160,7 +167,6 @@ export function IntakePage({ onPrepared, onNavigate, onAddTask, addRequest, onAd
     setSelectedIds([])
     setDialogBatchId(batchId)
     if (addRequest.kind === 'single') {
-      setEditingSingle(undefined)
       setSingleDialogOpen(true)
     } else {
       setEditingItem(undefined)
@@ -189,32 +195,40 @@ export function IntakePage({ onPrepared, onNavigate, onAddTask, addRequest, onAd
   const schedule = () => {
     if (!active) return
     setShowFirstScheduleCue(false)
+    setScheduleError(undefined)
     const ids = selectedIds.length ? selectedIds : pendingItems.map(item => item.id)
     const invalid = pendingItems.filter(item => ids.includes(item.id) && intakeDraftIssues(item, state).length)
     if (invalid.length) {
       window.alert(`有 ${invalid.length} 项录入内容需要先修正。`)
       return
     }
-    const prepared = prepareIntakeBatch(active.id, ids)
-    prepared.state.settings.setupProgress = { ...(prepared.state.settings.setupProgress ?? {}), currentStep: 4 }
-    onPrepared(prepared.state, prepared.event)
+    try {
+      const prepared = prepareIntakeBatch(active.id, ids)
+      prepared.state.settings.setupProgress = { ...(prepared.state.settings.setupProgress ?? {}), currentStep: 4 }
+      onPrepared(prepared.state, prepared.event)
+    } catch (error) {
+      setScheduleError({ batchId: active.id, text: error instanceof Error ? error.message : '无法生成排期预览。' })
+    }
   }
 
   const importDrafts = (result: IntakeImportResult, source: 'paste' | 'csv' | 'xlsx') => {
     if (!active) return
     const existing = new Set(pendingItems.map(intakeDraftSignature))
-    let added = 0
-    for (const draft of result.drafts) {
+    const drafts = result.drafts.filter(draft => {
       const signature = intakeDraftSignature(draft)
-      if (skipDuplicates && existing.has(signature)) continue
-      addIntakeTaskGroup(active.id, draft, source)
+      if (skipDuplicates && existing.has(signature)) return false
       existing.add(signature)
-      added += 1
-    }
+      return true
+    }).map(draft => ({
+      ...draft,
+      parentGroupTitle: draft.parentGroupTitle?.trim() || undefined,
+      goalTitle: draft.goalTitle?.trim() || undefined,
+    }))
+    if (drafts.length) importIntakeDrafts(active.id, drafts, source)
     setImportResult(undefined)
     setPasteText('')
     setPasteOpen(false)
-    if (!added) window.alert('没有新增内容。请检查重复项或导入错误。')
+    if (!drafts.length) window.alert('没有新增内容。请检查重复项或导入错误。')
     else if (tutorialMode && tutorialStep === 'intake-parse') onTutorialImported?.()
   }
 
@@ -234,11 +248,13 @@ export function IntakePage({ onPrepared, onNavigate, onAddTask, addRequest, onAd
   }
 
   return <div className="intake-page">
+    <datalist id="intake-groups">{groupOptions.map(name => <option key={name} value={name}/>)}</datalist>
+    <datalist id="intake-goals">{goalOptions.map(name => <option key={name} value={name}/>)}</datalist>
     <section className="intake-intro">
       <div>
         <span className="intake-kicker"><Inbox size={16}/>录入</span>
         <h2>{state.assignments.length ? '先把新增任务收齐，再决定如何调整计划' : '先录入任务，完成后统一生成第一份计划'}</h2>
-        <p>录入后需确认排期，任务才会进入今日和月历。</p>
+        <p>任务是能打卡的学习动作；任务组归纳一个单元或板块；目标跟踪要达成的成果。</p>
       </div>
       <button className={`primary-button ${tutorialMode ? 'tutorial-disabled-control' : ''}`} aria-disabled={tutorialMode || undefined} onClick={() => tutorialMode ? onTutorialBlocked?.('教程中使用预置录入批次') : createBatch()}><FolderPlus size={17}/>新建录入批次</button>
     </section>
@@ -287,13 +303,13 @@ export function IntakePage({ onPrepared, onNavigate, onAddTask, addRequest, onAd
           </header>
 
           <div className="intake-summary" aria-label="录入汇总">
-            <div><span>待安排内容</span><strong>{summary.groupCount}</strong></div>
+            <div><span>涉及任务组</span><strong>{summary.groupCount}</strong></div>
             <div><span>预计生成任务</span><strong>{summary.assignmentCount}</strong></div>
             <div><span>新增工作量</span><strong>{minutesText(summary.minutes)}</strong></div>
             <div className={capacityGap < 0 ? 'danger' : ''}><span>计划容量余量</span><strong>{capacityGap < 0 ? `缺 ${minutesText(-capacityGap)}` : `余 ${minutesText(capacityGap)}`}</strong></div>
           </div>
           <p className="intake-summary-note">容量余量是录入阶段的粗略估算，不代表所有任务都能满足每日上限和目标期限。正式结果以排期预览为准。</p>
-          <div className="intake-health" role="status"><span>已设期限 <strong>{deadlineCount}/{pendingItems.length}</strong></span><span>已关联目标 <strong>{linkedGoalCount}/{pendingItems.length}</strong></span><span className={duplicateCount ? 'warning-text' : ''}>重复疑似 <strong>{duplicateCount}</strong></span><span className={issueCount ? 'danger-text' : ''}>字段问题 <strong>{issueCount}</strong></span></div>
+          <div className="intake-health" role="status"><span>已设期限 <strong>{deadlineCount}/{pendingItems.length}</strong></span><span>涉及目标 <strong>{summary.goalCount} 个</strong></span><span className={duplicateCount ? 'warning-text' : ''}>重复疑似 <strong>{duplicateCount}</strong></span><span className={issueCount ? 'danger-text' : ''}>字段问题 <strong>{issueCount}</strong></span></div>
 
           <div className="intake-toolbar">
             <div>
@@ -315,21 +331,29 @@ export function IntakePage({ onPrepared, onNavigate, onAddTask, addRequest, onAd
             </div>
           </div>
 
+          {scheduleError?.batchId === active.id && <p className="alert danger" role="alert">{scheduleError.text}</p>}
           {pendingItems.length ? <div className="intake-table-wrap">
             <table className="intake-table">
               <thead><tr><th><input aria-label="选择全部待安排内容" type="checkbox" disabled={tutorialMode} checked={selectedIds.length === pendingItems.length && pendingItems.length > 0} onChange={event => setSelectedIds(event.target.checked ? pendingItems.map(item => item.id) : [])}/></th><th>录入内容</th><th>数量</th><th>单项预计</th><th>规则</th><th>状态</th><th><span className="sr-only">操作</span></th></tr></thead>
               <tbody>{pendingItems.map(item => {
                 const issues = intakeDraftIssues(item, state)
+                const container = item.kind === 'goal' || item.emptyGroup
+                const goalNames = [...new Set([...item.goalIds.map(id => state.goals.find(goal => goal.id === id)?.title), item.goalTitle].filter(Boolean))]
                 const duplicate = duplicateSignatures.has(intakeDraftSignature(item))
                 const tutorialCanEditGoalLinkItem = tutorialCanLinkGoal && tutorialUnlinkedItem?.id === item.id && item.kind !== 'single'
                 return <tr key={item.id} id={`intake-item-${item.id}`} className={issues.length ? 'has-error' : ''}>
                   <td><input aria-label={`选择 ${item.title}`} type="checkbox" disabled={tutorialMode} checked={selectedIds.includes(item.id)} onChange={event => setSelectedIds(current => event.target.checked ? [...new Set([...current, item.id])] : current.filter(id => id !== item.id))}/></td>
-                  <td><strong>{item.title || (item.kind === 'single' ? '未命名独立任务' : '未命名任务组')}</strong><small><span className="intake-kind-label">{item.kind === 'single' ? '独立任务' : '任务组'}</span>{item.subject}，{priorities.find(option => option.value === item.priority)?.label ?? item.priority}优先级{item.latestDate ? `，最晚 ${item.latestDate}` : item.desiredDate ? `，期望 ${item.desiredDate}` : ''}</small></td>
-                  <td>{item.kind === 'single' ? '1' : item.recurring ? '按重复日期' : item.quantity}</td>
-                  <td>{item.unitMinutes} 分钟</td>
-                  <td>{item.kind === 'single' ? '独立任务' : item.recurring ? '重复任务' : item.allowSplit ? `可拆分标记 · 建议 ${item.splitSessionMinutes ?? 30} 分钟` : item.dailyMax ? `每天最多 ${item.dailyMax} 项` : '普通任务组'}</td>
+                  <td><strong>{item.title}</strong><small>
+                    <span className="intake-kind-label">{item.kind === 'goal' ? '目标' : item.emptyGroup ? '任务组' : item.parentGroupTitle ? `组内任务 · ${item.parentGroupTitle}` : item.kind === 'single' ? '独立任务' : '批量任务组'}</span>
+                    {item.kind !== 'goal' && item.subject !== '其他' && ` · ${item.subject}`}
+                    {goalNames.length > 0 && ` · 目标：${goalNames.join('、')}`}
+                    {item.latestDate ? ` · 最晚 ${item.latestDate}` : item.desiredDate ? ` · 期望 ${item.desiredDate}` : ''}
+                  </small></td>
+                  <td>{container ? '—' : item.recurring ? '按重复日期' : item.quantity}</td>
+                  <td>{container ? '—' : `${item.unitMinutes} 分钟`}</td>
+                  <td>{item.kind === 'goal' ? '跟踪成果' : item.emptyGroup ? '只建组' : item.kind === 'single' ? item.fixedDate ? `锁定 ${item.fixedDate}` : item.preferredDate ?? '未安排' : item.recurring ? '重复任务' : item.allowSplit ? `每段 ${item.splitSessionMinutes ?? 30} 分钟` : item.dailyMax ? `每天最多 ${item.dailyMax} 项` : '按数量生成'}</td>
                   <td>{issues.length ? <span className="danger-text">{issues.join('；')}</span> : duplicate ? <span className="warning-text">疑似重复</span> : <span className="success-text">已保存</span>}</td>
-                  <td><div className="row-actions"><button data-tutorial-target={tutorialCanEditGoalLinkItem ? 'tutorial-goal-link-edit' : undefined} className={`icon-button ${tutorialMode && !tutorialCanEditGoalLinkItem ? 'tutorial-disabled-control' : ''}`} aria-disabled={tutorialMode && !tutorialCanEditGoalLinkItem || undefined} aria-label={`编辑 ${item.title}`} onClick={() => { if (tutorialMode && !tutorialCanEditGoalLinkItem) { onTutorialBlocked?.('教程中请按顺序关联高亮的待排期任务'); return }; setDialogBatchId(active.id); if (item.kind === 'single') { setEditingSingle(item); setSingleDialogOpen(true) } else { setEditingItem(item); setDialogOpen(true) } }}><Pencil size={16}/></button><button className={`icon-button danger-icon ${tutorialMode ? 'tutorial-disabled-control' : ''}`} aria-disabled={tutorialMode || undefined} aria-label={`删除 ${item.title}`} onClick={() => tutorialMode ? onTutorialBlocked?.('教程中预置任务不能删除') : removeIntakeTaskGroup(active.id, item.id)}><X size={16}/></button></div></td>
+                  <td><div className="row-actions"><button data-tutorial-target={tutorialCanEditGoalLinkItem ? 'tutorial-goal-link-edit' : undefined} className={`icon-button ${tutorialMode && !tutorialCanEditGoalLinkItem ? 'tutorial-disabled-control' : ''}`} aria-disabled={tutorialMode && !tutorialCanEditGoalLinkItem || undefined} aria-label={`编辑 ${item.title}`} onClick={() => { if (tutorialMode && !tutorialCanEditGoalLinkItem) { onTutorialBlocked?.('教程中请按顺序关联高亮的待排期任务'); return }; setDialogBatchId(active.id); setEditingItem(item); setDialogOpen(true) }}><Pencil size={16}/></button><button className={`icon-button danger-icon ${tutorialMode ? 'tutorial-disabled-control' : ''}`} aria-disabled={tutorialMode || undefined} aria-label={`删除 ${item.title}`} onClick={() => tutorialMode ? onTutorialBlocked?.('教程中预置任务不能删除') : removeIntakeTaskGroup(active.id, item.id)}><X size={16}/></button></div></td>
                 </tr>
               })}</tbody>
             </table>
@@ -372,93 +396,145 @@ export function IntakePage({ onPrepared, onNavigate, onAddTask, addRequest, onAd
     />
 
     <SingleTaskDialog
-      key={`${dialogBatchId ?? active?.id ?? 'none'}-${editingSingle?.id ?? 'new-single'}`}
+      key={dialogBatchId ?? active?.id ?? 'none'}
       open={!tutorialMode && singleDialogOpen}
       state={state}
       creationMode="intake"
-      initial={editingSingle ? {
-        title: editingSingle.title,
-        standalone: true,
-        subject: editingSingle.subject,
-        priority: editingSingle.priority,
-        estimatedMinutes: editingSingle.unitMinutes,
-        schedulingIntent: 'system',
-        locked: false,
-        notes: editingSingle.notes,
-      } : undefined}
-      onClose={() => { setSingleDialogOpen(false); setEditingSingle(undefined); setDialogBatchId(undefined) }}
+      onClose={() => { setSingleDialogOpen(false); setDialogBatchId(undefined) }}
       onSubmit={(draft: NewTaskDraft) => {
         const targetBatchId = dialogBatchId ?? active?.id
         if (!targetBatchId) return
-        if (editingSingle) updateIntakeSingleTask(targetBatchId, editingSingle.id, draft)
-        else addIntakeSingleTask(targetBatchId, draft)
+        addIntakeSingleTask(targetBatchId, draft)
         setSingleDialogOpen(false)
-        setEditingSingle(undefined)
         setDialogBatchId(undefined)
       }}
     />
 
     <Modal open={pasteOpen} title={importResult ? '确认导入结果' : '自然语言录入 / 粘贴清单'} onClose={() => { setPasteOpen(false); setImportResult(undefined) }} wide mobileFullscreen>
       {!importResult ? <div className="intake-paste-form">
-        <label className="field"><span>每行一个任务，或直接粘贴表格</span><textarea data-tutorial-target={tutorialNaturalEntry ? 'tutorial-natural-text' : undefined} autoFocus rows={12} value={pasteText} readOnly={tutorialNaturalEntry} onChange={event => setPasteText(event.target.value)} placeholder={'数学卷 8 套，每套 90 分钟\n物理错题整理 12 次，每次 30 分钟\n\n也可以粘贴列：任务组、科目、数量、预计时长、优先级'}/><small>系统只解析并生成预览，不会直接修改正式计划。</small></label>
+        <label className="field"><span>每行一个任务，或直接粘贴表格</span><textarea data-tutorial-target={tutorialNaturalEntry ? 'tutorial-natural-text' : undefined} autoFocus rows={12} value={pasteText} readOnly={tutorialNaturalEntry} onChange={event => setPasteText(event.target.value)} placeholder={'观看第 3 节网课 45 分钟\n做选择题 1–20 30 分钟\n\n也可以粘贴表格：\n任务名称,所属任务组,预计分钟,目标名称\n观看第 3 节网课,栈与队列,45,完成数据结构第一轮复习'}/><small>默认一行一项任务。粘贴后可统一填写所属任务组，也可留空作为独立任务。</small></label>
       </div> : <fieldset className="tutorial-import-preview-fieldset" disabled={tutorialNaturalEntry}><ImportPreview result={importResult} onChange={setImportResult}/></fieldset>}
       <div className="modal-actions intake-import-actions">
-        <label className="checkbox-field"><input type="checkbox" disabled={tutorialNaturalEntry} checked={skipDuplicates} onChange={event => setSkipDuplicates(event.target.checked)}/><span>跳过与当前批次相同的任务组</span></label>
+        <label className="checkbox-field"><input type="checkbox" disabled={tutorialNaturalEntry} checked={skipDuplicates} onChange={event => setSkipDuplicates(event.target.checked)}/><span>跳过与当前批次相同的行</span></label>
         <button className="secondary-button" onClick={() => { setPasteOpen(false); setImportResult(undefined) }}>取消</button>
+        {!tutorialMode && !importResult && <button className="secondary-button" disabled={importBusy} onClick={() => fileRef.current?.click()}><Upload size={16}/>导入文件</button>}
         {importResult && importSource === 'paste' && <button className="secondary-button" onClick={() => setImportResult(undefined)}>返回修改原文</button>}
         {!importResult ? <button className="primary-button" data-tutorial-target={tutorialStep === 'intake-source' ? 'tutorial-parse' : undefined} disabled={!pasteText.trim()} onClick={() => { setImportResult(parsePastedText(pasteText)); if (tutorialStep === 'intake-source') onTutorialParsed?.() }}>解析并预览</button>
-          : <button className="primary-button" data-tutorial-target={tutorialStep === 'intake-parse' ? 'tutorial-import-confirm' : undefined} disabled={!importResult.drafts.length || !active} onClick={() => importDrafts(importResult, importSource)}>{tutorialMode && tutorialStep === 'intake-parse' ? '确认录入' : '加入当前批次'}</button>}
+          : <button className="primary-button" data-tutorial-target={tutorialStep === 'intake-parse' ? 'tutorial-import-confirm' : undefined} disabled={!importResult.drafts.length || Boolean(importResult.issues.length) || !active} onClick={() => importDrafts(importResult, importSource)}>{tutorialMode && tutorialStep === 'intake-parse' ? '确认录入' : '加入当前批次'}</button>}
       </div>
     </Modal>
   </div>
 }
 
+function typePatch(type: string): Partial<TaskGroupDraft> {
+  const single = type === 'single'
+  const goal = type === 'goal'
+  return {
+    kind: single ? 'single' : goal ? 'goal' : 'group',
+    emptyGroup: type === 'empty' || undefined,
+    ...(!single ? { parentGroupTitle: undefined } : {}),
+    ...(type !== 'batch' ? { quantity: 1, recurring: false, allowSplit: false, splitSessionMinutes: undefined, activityType: 'normal' as const } : {}),
+    ...(goal || type === 'empty' ? { preferredDate: undefined, fixedDate: undefined } : {}),
+    ...(goal ? { goalTitle: undefined, prerequisiteGroupTitles: undefined } : {}),
+  }
+}
+
 function ImportPreview({ result, onChange }: { result: IntakeImportResult; onChange: (result: IntakeImportResult) => void }) {
+  const [bulkGroup, setBulkGroup] = useState('')
   const [bulkSubject, setBulkSubject] = useState('')
   const [bulkMinutes, setBulkMinutes] = useState<number>()
   const [bulkLatestDate, setBulkLatestDate] = useState('')
   const [bulkGoalTitle, setBulkGoalTitle] = useState('')
   const [page, setPage] = useState(0)
   const pageSize = 100
-  const reviewRows = result.reviewRows ?? result.drafts.map((draft, index) => ({ sourceRow: index + 1, draft, issues: validateImportedDraft(draft, index + 1) }))
-  const generatedTaskCount = result.drafts.reduce((sum, draft) => sum + (draft.recurring ? 0 : splitSessionCount(draft)), 0)
-  const generatedMinutes = result.drafts.reduce((sum, draft) => sum + (draft.recurring ? draft.unitMinutes : draft.quantity * draft.unitMinutes), 0)
-  const updateRows = (rows: IntakeImportReviewRow[]) => { setPage(0); onChange(rebuildImportResult(result, rows)) }
-  const updateDraft = (index: number, patch: Partial<TaskGroupDraft>) => updateRows(reviewRows.map((row, rowIndex) => {
-    if (rowIndex !== index) return row
-    const draft = { ...row.draft, ...patch }
-    return { ...row, draft, issues: validateImportedDraft(draft, row.sourceRow) }
-  }))
+  const reviewRows: IntakeImportReviewRow[] = result.reviewRows ?? result.drafts.map((draft, index) => ({ sourceRow: index + 1, draft, issues: validateImportedDraft(draft, index + 1) }))
+  const summary = intakeSummary(result.drafts)
+  const updateRows = (rows: IntakeImportReviewRow[]) => {
+    setPage(current => Math.min(current, Math.max(0, Math.ceil(rows.length / pageSize) - 1)))
+    onChange(rebuildImportResult(result, rows))
+  }
+  const updateDraft = (index: number, patch: Partial<TaskGroupDraft>) =>
+    updateRows(reviewRows.map((row, i) => i === index ? editImportRow(row, patch) : row))
   const applyBulk = () => updateRows(reviewRows.map(row => {
-    const draft = {
-      ...row.draft,
-      subject: bulkSubject.trim() || row.draft.subject,
-      unitMinutes: bulkMinutes && bulkMinutes > 0 ? bulkMinutes : row.draft.unitMinutes,
-      latestDate: bulkLatestDate || row.draft.latestDate,
-      goalTitle: bulkGoalTitle.trim() || row.draft.goalTitle,
-    }
-    return { ...row, draft, issues: validateImportedDraft(draft, row.sourceRow) }
+    const draft = row.draft
+    return editImportRow(row, {
+      ...(bulkLatestDate ? { latestDate: bulkLatestDate } : {}),
+      ...(draft.kind !== 'goal' && bulkSubject.trim() ? { subject: bulkSubject.trim() } : {}),
+      ...(draft.kind !== 'goal' && !draft.emptyGroup && bulkMinutes ? { unitMinutes: bulkMinutes } : {}),
+      ...(draft.kind !== 'goal' && bulkGoalTitle.trim() ? { goalTitle: bulkGoalTitle.trim() } : {}),
+      ...(draft.kind === 'single' && bulkGroup.trim() ? { parentGroupTitle: bulkGroup.trim() } : {}),
+    })
   }))
   const mergeSimilar = () => {
-    const merged = new Map<string, TaskGroupDraft>()
+    const merged = new Map<string, IntakeImportReviewRow>()
     reviewRows.forEach((row, index) => {
       const draft = row.draft
-      const key = draft.recurring
-        ? `recurring-${index}`
-        : [draft.title.trim().toLowerCase(), draft.subject.trim().toLowerCase(), draft.unitMinutes, draft.priority, draft.latestDate ?? '', draft.desiredDate ?? ''].join('|')
+      const key = row.issues.length || draft.recurring || !isIntakeGroup(draft) || draft.emptyGroup
+        ? 'unique-' + index : intakeDraftSignature({ ...draft, quantity: 1 })
       const existing = merged.get(key)
-      if (existing) existing.quantity += draft.quantity
-      else merged.set(key, structuredClone(draft))
+      merged.set(key, existing ? editImportRow(existing, { quantity: existing.draft.quantity + draft.quantity }) : row)
     })
-    const rows = Array.from(merged.values()).map((draft, index) => ({ sourceRow: index + 1, draft, issues: validateImportedDraft(draft, index + 1) }))
-    updateRows(rows)
+    updateRows([...merged.values()])
   }
   return <div className="intake-import-preview">
-    <div className="intake-import-summary"><strong>共 {reviewRows.length} 行 · {result.drafts.length} 行可加入 · 预计 {generatedTaskCount || '按重复日期'} 项 · {minutesText(generatedMinutes)}</strong><span>{result.issues.length ? `${result.issues.length} 个问题，请在红色行内修正` : '字段检查通过'}</span></div>
+    <div className="intake-import-summary">
+      <strong>任务 {summary.assignmentCount} 项 · 任务组 {summary.groupCount} 个 · 目标 {summary.goalCount} 个 · {minutesText(summary.minutes)}</strong>
+      <span>{result.issues.length ? `${result.issues.length} 个问题，请修正或移除错误行` : `共 ${reviewRows.length} 行，字段检查通过`}</span>
+    </div>
     {result.table && <details className="intake-mapping" open={result.table.mapping.every(item => item === 'ignore')}><summary>检查表头映射</summary><p>如果自动识别不正确，请为每一列选择真实含义。修改后会立即重新解析全部行。</p><div className="intake-mapping-grid">{result.table.headers.map((header, index) => <label key={`${header}-${index}`}><span>{header}</span><select value={result.table?.mapping[index] ?? 'ignore'} onChange={event => result.table && onChange(remapIntakeTable(result.table, result.table.mapping.map((field, fieldIndex) => fieldIndex === index ? event.target.value as IntakeImportField | 'ignore' : field)))}>{intakeImportFields.map(field => <option key={field.value} value={field.value}>{field.label}</option>)}</select></label>)}</div></details>}
-    <div className="intake-import-bulk"><label><span>统一科目</span><input value={bulkSubject} onChange={event => setBulkSubject(event.target.value)} placeholder="留空不修改"/></label><label><span>统一分钟</span><NumericInput min={1} max={1440} value={bulkMinutes} onValueChange={setBulkMinutes} onEmpty={() => setBulkMinutes(undefined)}/></label><label><span>统一最晚日期</span><input type="date" value={bulkLatestDate} onChange={event => setBulkLatestDate(event.target.value)}/></label><label><span>统一目标名称</span><input value={bulkGoalTitle} onChange={event => setBulkGoalTitle(event.target.value)} placeholder="留空不修改"/></label><button className="secondary-button" onClick={applyBulk}>应用到全部行</button><button className="text-button" onClick={mergeSimilar}>合并同名同规则行</button></div>
-    <p className="intake-preview-tip">错误行不会丢失。可以直接修改红色单元格，或留空清除可选字段；确认后仍只进入录入批次。</p>
-    <div className="intake-preview-table-wrap"><table className="intake-table"><thead><tr><th>源行</th><th>任务组</th><th>科目</th><th>数量</th><th>单项预计</th><th>目标期限</th><th>排期日期</th><th>状态</th><th><span className="sr-only">移除</span></th></tr></thead><tbody>{reviewRows.slice(page * pageSize, (page + 1) * pageSize).map((row, offset) => { const index = page * pageSize + offset; const draft = row.draft; return <tr className={row.issues.length ? 'has-error' : ''} key={`${row.sourceRow}-${index}`}><td>{row.sourceRow}</td><td><input aria-label={`第 ${row.sourceRow} 行任务组`} value={draft.title} onChange={event => updateDraft(index, { title: event.target.value })}/></td><td><input aria-label={`第 ${row.sourceRow} 行科目`} value={draft.subject} onChange={event => updateDraft(index, { subject: event.target.value })}/></td><td>{draft.recurring ? '重复' : <NumericInput aria-label={`第 ${row.sourceRow} 行数量`} min={1} max={10000} value={draft.quantity} onValueChange={quantity => updateDraft(index, { quantity })}/>}</td><td><NumericInput aria-label={`第 ${row.sourceRow} 行预计分钟`} min={1} max={1440} value={draft.unitMinutes} onValueChange={unitMinutes => updateDraft(index, { unitMinutes })}/></td><td><input aria-label={`第 ${row.sourceRow} 行最晚完成日`} type="date" value={draft.latestDate ?? ''} onChange={event => updateDraft(index, { latestDate: event.target.value || undefined })}/></td><td><select aria-label={`第 ${row.sourceRow} 行排期日期类型`} value={draft.fixedDate ? 'fixed' : draft.preferredDate ? 'preferred' : 'system'} onChange={event => updateDraft(index, event.target.value === 'fixed' ? { fixedDate: draft.fixedDate ?? todayISO(), preferredDate: undefined } : event.target.value === 'preferred' ? { preferredDate: draft.preferredDate ?? todayISO(), fixedDate: undefined } : { preferredDate: undefined, fixedDate: undefined })}><option value="system">系统安排</option><option value="preferred">偏好日期</option><option value="fixed">固定日期</option></select>{(draft.preferredDate || draft.fixedDate) && <input aria-label={`第 ${row.sourceRow} 行排期日期`} type="date" value={draft.fixedDate ?? draft.preferredDate ?? ''} onChange={event => updateDraft(index, draft.fixedDate ? { fixedDate: event.target.value || undefined } : { preferredDate: event.target.value || undefined })}/>}</td><td>{row.issues.length ? <span className="danger-text">{row.issues.map(issue => `${issue.field ? `${issue.field}：` : ''}${issue.message}`).join('；')}</span> : <span className="success-text">可加入{draft.allowSplit ? `，将生成 ${splitSessionCount(draft)} 段` : ''}</span>}</td><td><button className="icon-button danger-icon" aria-label={`移除源文件第 ${row.sourceRow} 行`} onClick={() => updateRows(reviewRows.filter((_, rowIndex) => rowIndex !== index))}><X size={15}/></button></td></tr>})}</tbody></table></div>
+    <div className="intake-import-bulk">
+      <label><span>统一所属任务组</span><input list="intake-groups" value={bulkGroup} onChange={event => setBulkGroup(event.target.value)} placeholder="仅对任务生效"/></label>
+      <label><span>统一目标名称</span><input list="intake-goals" value={bulkGoalTitle} onChange={event => setBulkGoalTitle(event.target.value)} placeholder="留空不修改"/></label>
+      <label><span>统一科目</span><input value={bulkSubject} onChange={event => setBulkSubject(event.target.value)} placeholder="留空不修改"/></label>
+      <label><span>统一分钟</span><NumericInput min={1} max={1440} value={bulkMinutes} onValueChange={setBulkMinutes} onEmpty={() => setBulkMinutes(undefined)}/></label>
+      <label><span>统一最晚日期</span><input type="date" value={bulkLatestDate} onChange={event => setBulkLatestDate(event.target.value)}/></label>
+      <button className="secondary-button" onClick={applyBulk}>应用到全部行</button>
+      {result.table?.mapping.includes('groupTitle') && !result.table.mapping.includes('title') && !result.table.mapping.includes('rowType') && <button className="text-button" onClick={() => {
+        if (result.table) onChange(remapIntakeTable(result.table, result.table.mapping.map(field => field === 'groupTitle' ? 'title' : field)))
+      }}>将“任务组名称”列改按任务名称读取</button>}
+      {reviewRows.some(row => isIntakeGroup(row.draft) && !row.draft.emptyGroup) && <button className="text-button" onClick={mergeSimilar}>合并同名同规则的批量任务组</button>}
+    </div>
+    <p className="intake-preview-tip">每项任务可单独打卡。所属任务组留空即为独立任务，填写新名称会自动建组。任务组和目标本身不占用学习时间。</p>
+    <div className="intake-preview-table-wrap">
+      <table className="intake-table">
+        <thead><tr><th>行</th><th>名称</th><th>录入类型</th><th>所属任务组</th><th>关联目标</th><th>科目</th><th>分钟</th><th>计划日期</th><th>最晚完成日</th><th><span className="sr-only">移除</span></th></tr></thead>
+        <tbody>{reviewRows.slice(page * pageSize, (page + 1) * pageSize).map((row, offset) => {
+          const index = page * pageSize + offset
+          const draft = row.draft
+          const goal = draft.kind === 'goal'
+          const group = Boolean(draft.emptyGroup)
+          const batch = isIntakeGroup(draft) && !group
+          const label = (field: string) => `第 ${row.sourceRow} 行${field}`
+          const patch = (changes: Partial<TaskGroupDraft>) => updateDraft(index, changes)
+          return <tr className={row.issues.length ? 'has-error' : ''} key={row.sourceRow}>
+            <td>{row.sourceRow}</td>
+            <td><input aria-label={label('名称')} value={draft.title} onChange={event => patch({ title: event.target.value })}/>
+              {row.issues.length > 0 && <small className="danger-text">{row.issues.map(issue => `${issue.field ? issue.field + '：' : ''}${issue.message}`).join('；')}</small>}
+              {draft.allowSplit && <small>将生成 {splitSessionCount(draft)} 段</small>}
+            </td>
+            <td><select aria-label={label('录入类型')} value={row.invalidFields?.rowType ? '' : goal ? 'goal' : group ? 'empty' : batch ? 'batch' : 'single'} onChange={event => patch(typePatch(event.target.value))}>
+              {row.invalidFields?.rowType && <option value="" disabled>请选择</option>}
+              <option value="single">任务</option><option value="empty">任务组</option><option value="goal">目标</option><option value="batch">批量生成</option>
+            </select>
+              {batch && (draft.recurring ? <small>按日期重复</small> : <label>数量<NumericInput aria-label={label('数量')} min={1} max={10000} value={draft.quantity} onValueChange={quantity => patch({ quantity })}/></label>)}
+            </td>
+            <td>{draft.kind === 'single' ? <input list="intake-groups" aria-label={label('所属任务组')} value={draft.parentGroupTitle ?? ''} placeholder="独立任务" onChange={event => patch({ parentGroupTitle: event.target.value || undefined })}/> : '—'}</td>
+            <td>{goal ? '—' : <input list="intake-goals" aria-label={label('关联目标')} value={draft.goalTitle ?? ''} placeholder="可选" onChange={event => patch({ goalTitle: event.target.value || undefined })}/>}</td>
+            <td>{goal ? '—' : <input aria-label={label('科目')} value={draft.subject} onChange={event => patch({ subject: event.target.value })}/>}</td>
+            <td>{goal || group ? '—' : <NumericInput aria-label={label('预计分钟')} min={1} max={1440} value={draft.unitMinutes} onValueChange={unitMinutes => patch({ unitMinutes })}/>}</td>
+            <td>{goal || group || draft.recurring ? '—' : <>
+              <select aria-label={label('排期日期类型')} value={draft.fixedDate ? 'fixed' : draft.preferredDate ? 'preferred' : 'system'} onChange={event => {
+                const date = draft.fixedDate ?? draft.preferredDate ?? todayISO()
+                patch({ fixedDate: event.target.value === 'fixed' ? date : undefined, preferredDate: event.target.value === 'preferred' ? date : undefined })
+              }}><option value="system">未安排</option><option value="preferred">指定日期</option><option value="fixed">锁定日期</option></select>
+              {(draft.preferredDate || draft.fixedDate) && <input aria-label={label('排期日期')} type="date" value={draft.fixedDate ?? draft.preferredDate ?? ''} onChange={event => patch(draft.fixedDate ? { fixedDate: event.target.value || undefined } : { preferredDate: event.target.value || undefined })}/>}
+            </>}</td>
+            <td><input aria-label={label('最晚完成日')} type="date" value={draft.latestDate ?? ''} onChange={event => patch({ latestDate: event.target.value || undefined })}/></td>
+            <td><button className="icon-button danger-icon" aria-label={`移除源文件第 ${row.sourceRow} 行`} onClick={() => updateRows(reviewRows.filter((_, i) => i !== index))}><X size={15}/></button></td>
+          </tr>
+        })}</tbody>
+      </table>
+    </div>
     {reviewRows.length > pageSize && <div className="intake-import-pagination"><span>显示第 {page * pageSize + 1}–{Math.min((page + 1) * pageSize, reviewRows.length)} 行，共 {reviewRows.length} 行</span><div className="button-wrap"><button className="secondary-button" disabled={page === 0} onClick={() => setPage(value => Math.max(0, value - 1))}>上一页</button><button className="secondary-button" disabled={(page + 1) * pageSize >= reviewRows.length} onClick={() => setPage(value => value + 1)}>下一页</button></div></div>}
   </div>
 }
@@ -484,42 +560,49 @@ function IntakeTaskDialog({ open, state, initial, tutorialGoalId, onDraftChange,
     if (!open) return
     setForm({ ...emptyDraft(state), ...(initial ? structuredClone(initial) : {}) })
   }, [open])
+  const goal = form.kind === 'goal'
+  const single = form.kind === 'single'
+  const batch = isIntakeGroup(form) && !form.emptyGroup
+  const label = goal ? '目标' : single ? '任务' : '任务组'
   const valid = Boolean(form.title.trim()) && form.quantity > 0 && form.unitMinutes > 0
     && (!form.desiredDate || !form.latestDate || form.desiredDate <= form.latestDate)
     && !(form.preferredDate && form.fixedDate)
     && (!form.recurring || Boolean(form.recurrenceStart && form.recurrenceEnd && form.recurrenceStart <= form.recurrenceEnd))
   const save = (keepOpen: boolean) => {
     if (!valid) return
-    onSave({ ...form, title: form.title.trim() }, keepOpen)
+    onSave({ ...form, title: form.title.trim(), parentGroupTitle: form.parentGroupTitle?.trim() || undefined, goalTitle: form.goalTitle?.trim() || undefined }, keepOpen)
     if (keepOpen && !existingItem) {
-      setForm({ ...emptyDraft(state), subject: form.subject, priority: form.priority, unitMinutes: form.unitMinutes, activityType: form.activityType, highIntensity: form.highIntensity, countInStats: form.countInStats, recurring: form.recurring, allowSplit: form.allowSplit, splitSessionMinutes: form.splitSessionMinutes, prerequisiteGroupIds: form.prerequisiteGroupIds, goalIds: form.goalIds })
+      setForm({ ...emptyDraft(state), emptyGroup: form.emptyGroup, subject: form.subject, priority: form.priority, unitMinutes: form.unitMinutes, activityType: form.activityType, highIntensity: form.highIntensity, countInStats: form.countInStats, recurring: form.recurring, allowSplit: form.allowSplit, splitSessionMinutes: form.splitSessionMinutes, prerequisiteGroupIds: form.prerequisiteGroupIds, goalIds: form.goalIds })
     }
   }
 
-  return <Modal open={open} title={existingItem ? '编辑录入中的任务组' : '添加任务组到录入'} onClose={onClose} wide mobileFullscreen>
+  return <Modal open={open} title={existingItem ? `编辑录入中的${label}` : '添加任务组到录入'} onClose={onClose} wide mobileFullscreen>
     <div className="form-grid">
-      <label className="field span-2"><span>任务组名称</span><input autoFocus value={form.title} onChange={event => patch('title', event.target.value)} placeholder="例如：化学预习"/></label>
-      <label className="field"><span>科目／类别</span><input list="intake-subjects" value={form.subject} onChange={event => patch('subject', event.target.value)}/><datalist id="intake-subjects">{state.settings.customSubjects.map(subject => <option key={subject} value={subject}/>)}</datalist></label>
+      <label className="field span-2"><span>{label}名称</span><input autoFocus value={form.title} onChange={event => patch('title', event.target.value)} placeholder={goal ? '完成数据结构第一轮复习' : single ? '观看第 3 节网课' : '栈与队列'}/></label>
+      {single && <label className="field span-2"><span>所属任务组（可选）</span><input list="intake-groups" value={form.parentGroupTitle ?? ''} placeholder="留空为独立任务" onChange={event => patch('parentGroupTitle', event.target.value || undefined)}/></label>}
+      {!goal && <label className="field"><span>科目／类别</span><input list="intake-subjects" value={form.subject} onChange={event => patch('subject', event.target.value)}/><datalist id="intake-subjects">{state.settings.customSubjects.map(subject => <option key={subject} value={subject}/>)}</datalist></label>}
       <label className="field"><span>优先级</span><select value={form.priority} onChange={event => patch('priority', Number(event.target.value) as Priority)}>{priorities.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-      <label className="field"><span>{form.recurring ? '单次预计（分钟）' : '单项预计（分钟）'}</span><NumericInput min={1} max={1440} value={form.unitMinutes} onValueChange={value => patch('unitMinutes', value)}/></label>
-      {!form.recurring && <label className="field"><span>数量</span><NumericInput min={1} max={10000} value={form.quantity} onValueChange={value => patch('quantity', value)}/></label>}
-      {!form.recurring && <><label className="field"><span>期望完成日期（可选）</span><input type="date" min={state.settings.startDate} value={form.desiredDate ?? ''} onChange={event => patch('desiredDate', event.target.value || undefined)}/></label><label className="field"><span>最晚完成日期（可选）</span><input type="date" min={form.desiredDate ?? state.settings.startDate} value={form.latestDate ?? ''} onChange={event => patch('latestDate', event.target.value || undefined)}/></label>{(form.desiredDate || form.latestDate) && <label className="field span-2"><span>目标名称（可选）</span><input value={form.goalTitle ?? ''} onChange={event => patch('goalTitle', event.target.value || undefined)} placeholder={`默认：${form.title || '任务组'}完成目标`}/><small>应用本批次时才会创建正式目标；录入阶段不影响当前计划。</small></label>}</>}
+      {isIntakeGroup(form) && <label className="field span-2 checkbox-field"><input type="checkbox" checked={batch} onChange={event => setForm(current => ({ ...current, ...typePatch(event.target.checked ? 'batch' : 'empty') }))}/><span>按数量或重复规则批量生成任务</span></label>}
+      {(single || batch) && <label className="field"><span>{form.recurring ? '单次预计（分钟）' : '单项预计（分钟）'}</span><NumericInput min={1} max={1440} value={form.unitMinutes} onValueChange={value => patch('unitMinutes', value)}/></label>}
+      {batch && !form.recurring && <label className="field"><span>数量</span><NumericInput min={1} max={10000} value={form.quantity} onValueChange={value => patch('quantity', value)}/></label>}
+      {!form.recurring && <><label className="field"><span>期望完成日期（可选）</span><input type="date" min={state.settings.startDate} value={form.desiredDate ?? ''} onChange={event => patch('desiredDate', event.target.value || undefined)}/></label><label className="field"><span>最晚完成日期（可选）</span><input type="date" min={form.desiredDate ?? state.settings.startDate} value={form.latestDate ?? ''} onChange={event => patch('latestDate', event.target.value || undefined)}/></label></>}
+      {!goal && <label className="field span-2"><span>关联目标（可选）</span><input list="intake-goals" value={form.goalTitle ?? ''} onChange={event => patch('goalTitle', event.target.value || undefined)} placeholder="输入目标名称或选择已有目标"/></label>}
       {form.desiredDate && form.latestDate && form.desiredDate > form.latestDate && <div className="form-error span-2">期望完成日期不能晚于最晚完成日期。</div>}
 
-      {!form.recurring && <><label className="field"><span>排期日期意图</span><select value={form.fixedDate ? 'fixed' : form.preferredDate ? 'preferred' : 'system'} onChange={event => { const date = form.fixedDate ?? form.preferredDate ?? todayISO(); setForm(current => ({ ...current, fixedDate: event.target.value === 'fixed' ? date : undefined, preferredDate: event.target.value === 'preferred' ? date : undefined })) }}><option value="system">系统选择日期</option><option value="preferred">尽量安排在指定日期</option><option value="fixed">必须安排并锁定在指定日期</option></select></label>{(form.preferredDate || form.fixedDate) && <label className="field"><span>{form.fixedDate ? '固定排期日' : '偏好排期日'}</span><input type="date" min={state.settings.startDate} max={state.settings.endDate} value={form.fixedDate ?? form.preferredDate ?? ''} onChange={event => form.fixedDate ? patch('fixedDate', event.target.value || undefined) : patch('preferredDate', event.target.value || undefined)}/><small>{form.fixedDate ? '固定日期属于硬约束，排期器不会自动移动。' : '这是软偏好，容量或目标冲突时方案可以调整。'}</small></label>}</>}
+      {(single || batch) && !form.recurring && <><label className="field"><span>排期日期意图</span><select value={form.fixedDate ? 'fixed' : form.preferredDate ? 'preferred' : 'system'} onChange={event => { const date = form.fixedDate ?? form.preferredDate ?? todayISO(); setForm(current => ({ ...current, fixedDate: event.target.value === 'fixed' ? date : undefined, preferredDate: event.target.value === 'preferred' ? date : undefined })) }}><option value="system">系统选择日期</option><option value="preferred">尽量安排在指定日期</option><option value="fixed">必须安排并锁定在指定日期</option></select></label>{(form.preferredDate || form.fixedDate) && <label className="field"><span>{form.fixedDate ? '固定排期日' : '偏好排期日'}</span><input type="date" min={state.settings.startDate} max={state.settings.endDate} value={form.fixedDate ?? form.preferredDate ?? ''} onChange={event => form.fixedDate ? patch('fixedDate', event.target.value || undefined) : patch('preferredDate', event.target.value || undefined)}/><small>{form.fixedDate ? '固定日期属于硬约束，排期器不会自动移动。' : '这是软偏好，容量或目标冲突时方案可以调整。'}</small></label>}</>}
 
-      <fieldset className="field span-2 intake-rule-choice"><legend>执行方式</legend>
+      {batch && <fieldset className="field span-2 intake-rule-choice"><legend>执行方式</legend>
         <label><input type="radio" name="intake-rule" checked={!form.recurring} onChange={() => patch('recurring', false)}/><span><strong>普通任务组</strong><small>生成指定数量的任务，由排期器安排日期。</small></span></label>
         <label><input type="radio" name="intake-rule" checked={Boolean(form.recurring)} onChange={() => patch('recurring', true)}/><span><strong>重复任务</strong><small>按日期范围固定生成每日或每周任务。</small></span></label>
-      </fieldset>
+      </fieldset>}
 
-      {form.recurring && <>
+      {batch && form.recurring && <>
         <label className="field"><span>开始日期</span><input type="date" value={form.recurrenceStart ?? state.settings.startDate} onChange={event => patch('recurrenceStart', event.target.value)}/></label>
         <label className="field"><span>结束日期</span><input type="date" value={form.recurrenceEnd ?? state.settings.endDate} onChange={event => patch('recurrenceEnd', event.target.value)}/></label>
         <fieldset className="field span-2 weekday-picker"><legend>每周重复日期（不选表示每天）</legend>{['日','一','二','三','四','五','六'].map((label, day) => <label key={day}><input type="checkbox" checked={(form.recurrenceWeekdays ?? []).includes(day)} onChange={event => patch('recurrenceWeekdays', event.target.checked ? [...new Set([...(form.recurrenceWeekdays ?? []), day])].sort() : (form.recurrenceWeekdays ?? []).filter(value => value !== day))}/><span>周{label}</span></label>)}</fieldset>
       </>}
 
-      {!form.recurring && <details className="form-advanced span-2"><summary>高级规则</summary><div className="form-grid">
+      {batch && !form.recurring && <details className="form-advanced span-2"><summary>高级规则</summary><div className="form-grid">
         <label className="field"><span>每日最多数量</span><NumericInput min={1} max={999} value={form.dailyMax} placeholder="不限制" onValueChange={value => patch('dailyMax', value)} onEmpty={() => patch('dailyMax', undefined)}/></label>
         <label className="field checkbox-field"><input type="checkbox" checked={Boolean(form.highIntensity)} onChange={event => patch('highIntensity', event.target.checked)}/><span>高强度任务</span></label>
         <label className="field checkbox-field"><input type="checkbox" checked={Boolean(form.allowSplit)} onChange={event => patch('allowSplit', event.target.checked)}/><span>拆成多个可独立排期的学习段</span></label>
@@ -527,7 +610,7 @@ function IntakeTaskDialog({ open, state, initial, tutorialGoalId, onDraftChange,
         {state.taskGroups.length > 0 && <fieldset className="field span-2 prerequisite-picker"><legend>前置任务组（可选）</legend>{state.taskGroups.filter(group => group.status !== 'archived').map(group => <label key={group.id}><input type="checkbox" checked={(form.prerequisiteGroupIds ?? []).includes(group.id)} onChange={event => patch('prerequisiteGroupIds', event.target.checked ? [...new Set([...(form.prerequisiteGroupIds ?? []), group.id])] : (form.prerequisiteGroupIds ?? []).filter(id => id !== group.id))}/><span>{group.subject}，{group.title}</span></label>)}</fieldset>}
       </div></details>}
 
-      {state.goals.length > 0 && <fieldset data-tutorial-target={tutorialGoalId ? 'tutorial-goal-link-field' : undefined} className="field span-2 goal-link-field"><legend>加入目标（可选）</legend>{state.goals.filter(goal => goal.status !== 'archived').map(goal => <label key={goal.id}><input type="checkbox" checked={form.goalIds.includes(goal.id)} onChange={event => patch('goalIds', event.target.checked ? [...new Set([...form.goalIds, goal.id])] : form.goalIds.filter(id => id !== goal.id))}/><span>{goal.title}，最晚 {goal.latestDate}</span></label>)}</fieldset>}
+      {!goal && state.goals.length > 0 && <fieldset data-tutorial-target={tutorialGoalId ? 'tutorial-goal-link-field' : undefined} className="field span-2 goal-link-field"><legend>加入目标（可选）</legend>{state.goals.filter(goal => goal.status !== 'archived').map(goal => <label key={goal.id}><input type="checkbox" checked={form.goalIds.includes(goal.id)} onChange={event => patch('goalIds', event.target.checked ? [...new Set([...form.goalIds, goal.id])] : form.goalIds.filter(id => id !== goal.id))}/><span>{goal.title}{goal.latestDate && `，最晚 ${goal.latestDate}`}</span></label>)}</fieldset>}
       <label className="field span-2"><span>备注</span><textarea rows={3} value={form.notes ?? ''} onChange={event => patch('notes', event.target.value || undefined)}/></label>
       <div className="form-note span-2">保存只会更新当前录入批次，不会生成排期或改变正式计划。</div>
     </div>

@@ -1,9 +1,9 @@
 import { z } from 'zod'
-import type { AppState, IntakeTaskGroupDraft, Priority, TaskGroupDraft } from '../types'
+import type { AppState, Priority, TaskGroupDraft } from '../types'
 import { dateRange, shiftDate, todayISO } from './date'
 
 export type IntakeImportField =
-  | 'title' | 'subject' | 'quantity' | 'unitMinutes' | 'priority' | 'dailyMax' | 'notes'
+  | 'rowType' | 'groupTitle' | 'parentGroupTitle' | 'title' | 'subject' | 'quantity' | 'unitMinutes' | 'priority' | 'dailyMax' | 'notes'
   | 'goalTitle' | 'desiredDate' | 'latestDate' | 'preferredDate' | 'fixedDate'
   | 'recurring' | 'recurrenceStart' | 'recurrenceEnd' | 'recurrenceWeekdays'
   | 'allowSplit' | 'splitSessionMinutes' | 'prerequisiteGroupTitles' | 'countInStats' | 'highIntensity'
@@ -25,6 +25,7 @@ export interface IntakeImportReviewRow {
   sourceRow: number
   draft: TaskGroupDraft
   issues: IntakeImportIssue[]
+  invalidFields?: Partial<Record<IntakeImportField, IntakeImportIssue>>
 }
 
 export interface IntakeImportResult {
@@ -36,7 +37,7 @@ export interface IntakeImportResult {
 }
 
 export const intakeImportFields: Array<{ value: IntakeImportField | 'ignore'; label: string }> = [
-  { value: 'ignore', label: '忽略此列' }, { value: 'title', label: '任务组名称' }, { value: 'subject', label: '科目 / 分类' },
+  { value: 'ignore', label: '忽略此列' }, { value: 'rowType', label: '录入类型' }, { value: 'parentGroupTitle', label: '所属任务组' }, { value: 'title', label: '名称 / 任务名称' }, { value: 'groupTitle', label: '任务组名称' }, { value: 'subject', label: '科目 / 分类' },
   { value: 'quantity', label: '数量' }, { value: 'unitMinutes', label: '单项分钟' }, { value: 'priority', label: '优先级' },
   { value: 'dailyMax', label: '每日上限' }, { value: 'goalTitle', label: '目标名称' }, { value: 'desiredDate', label: '期望完成日' },
   { value: 'latestDate', label: '最晚完成日' }, { value: 'preferredDate', label: '偏好排期日' }, { value: 'fixedDate', label: '固定排期日' },
@@ -51,7 +52,7 @@ const fieldLabels: Partial<Record<IntakeImportField, string>> = Object.fromEntri
 const numberPattern = /-?\d+(?:\.\d+)?/
 
 const normalizedRowSchema = z.object({
-  title: z.string().trim().min(1, '任务组名称不能为空'),
+  title: z.string().trim().min(1, '名称不能为空'),
   subject: z.string().trim().min(1).default('其他'),
   quantity: z.number().int().min(1).max(10000),
   unitMinutes: z.number().int().min(1).max(1440),
@@ -66,12 +67,14 @@ const normalizedRowSchema = z.object({
 })
 
 const headerAliases: Record<IntakeImportField, string[]> = {
-  title: ['任务组', '任务组名称', '名称', '标题', '任务', 'title', 'name'], subject: ['科目', '分类', 'subject', 'category'],
-  quantity: ['数量', '次数', '份数', '套数', 'quantity', 'count'], unitMinutes: ['预计时长', '单项时长', '单项分钟', '分钟', '每项分钟', 'unitminutes', 'duration', 'minutes'],
+  rowType: ['录入类型', '类型', 'kind', 'rowType', 'type'], parentGroupTitle: ['所属任务组', '所属分组', 'parentGroupTitle', 'parentGroup'],
+  groupTitle: ['任务组', '任务组名称', 'group', 'groupTitle'],
+  title: ['任务名称', '任务标题', '名称', '标题', '任务', 'title', 'name'], subject: ['科目', '分类', 'subject', 'category'],
+  quantity: ['数量', '次数', '份数', '套数', 'quantity', 'count'], unitMinutes: ['预计分钟', '预计时长（分钟）', '预计时间', '预计时长', '单项时长', '单项分钟', '分钟', '每项分钟', 'unitminutes', 'duration', 'minutes'],
   priority: ['优先级', 'priority'], dailyMax: ['每日上限', '每天最多', 'dailymax'], notes: ['备注', '说明', 'notes'],
-  goalTitle: ['目标', '目标名称', 'goal', 'goalname'], desiredDate: ['期望日期', '期望完成日', '目标日期', '希望完成', 'desireddate', 'targetdate'],
-  latestDate: ['最晚日期', '最晚完成日', '截止日期', '期限', 'duedate', 'latestdate', 'deadline'], preferredDate: ['偏好日期', '偏好排期日', '优先日期', '最好安排', 'preferreddate'],
-  fixedDate: ['固定日期', '必须日期', '锁定日期', 'fixeddate', 'lockeddate'], recurring: ['重复', '每日重复', 'recurring'],
+  goalTitle: ['目标', '目标名称', '所属目标', '关联目标', 'goal', 'goalname'], desiredDate: ['期望日期', '期望完成日', '目标日期', '希望完成', 'desireddate', 'targetdate'],
+  latestDate: ['最晚日期', '最晚完成日', '截止日期', '期限', 'duedate', 'latestdate', 'deadline'], preferredDate: ['计划日期', '排期日期', '日期', '偏好日期', '偏好排期日', '优先日期', '最好安排', 'preferreddate'],
+  fixedDate: ['固定排期日', '固定日期', '必须日期', '锁定日期', 'fixeddate', 'lockeddate'], recurring: ['是否重复', '重复', '每日重复', 'recurring'],
   recurrenceStart: ['重复开始', '开始日期', 'recurrencestart'], recurrenceEnd: ['重复结束', '结束日期', 'recurrenceend'],
   recurrenceWeekdays: ['重复星期', '星期', '每周几', 'weekdays'], allowSplit: ['允许拆分', '可拆分', 'allowsplit'],
   splitSessionMinutes: ['拆分时长', '每段分钟', '单次时长', 'splitsessionminutes'], prerequisiteGroupTitles: ['前置任务组', '前置任务', '依赖', 'prerequisites'],
@@ -103,15 +106,11 @@ function dateValue(value: unknown): string | undefined {
   if (rawText === '明天') return shiftDate(todayISO(), 1)
   if (rawText === '后天') return shiftDate(todayISO(), 2)
   const text = rawText.replace(/[./年]/g, '-').replace('月', '-').replace('日', '')
-  const full = text.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/)
-  if (full) {
-    const normalized = `${full[1]}-${String(full[2]).padStart(2, '0')}-${String(full[3]).padStart(2, '0')}`
-    return Number.isNaN(Date.parse(`${normalized}T12:00:00`)) ? undefined : normalized
-  }
-  const short = text.match(/^(\d{1,2})-(\d{1,2})$/)
-  if (!short) return undefined
-  const normalized = `${new Date().getFullYear()}-${String(short[1]).padStart(2, '0')}-${String(short[2]).padStart(2, '0')}`
-  return Number.isNaN(Date.parse(`${normalized}T12:00:00`)) ? undefined : normalized
+  const match = text.match(/^(?:(\d{4})-)?(\d{1,2})-(\d{1,2})$/)
+  if (!match) return undefined
+  const normalized = [match[1] ?? todayISO().slice(0, 4), match[2].padStart(2, '0'), match[3].padStart(2, '0')].join('-')
+  const date = new Date(normalized + 'T00:00:00Z')
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === normalized ? normalized : undefined
 }
 function weekdaysValue(value: unknown): number[] | undefined {
   const text = String(value ?? '').trim()
@@ -130,16 +129,48 @@ function listValue(value: unknown): string[] | undefined {
   return values.length ? Array.from(new Set(values)) : undefined
 }
 
+// A group is a container. Only a quantity or generation rule creates numbered tasks.
+const rowTypes = new Map([
+  ['任务', 'single'], ['独立任务', 'single'], ['组内任务', 'single'], ['single', 'single'], ['task', 'single'],
+  ['任务组', 'group'], ['group', 'group'], ['空任务组', 'empty'], ['empty-group', 'empty'],
+  ['批量生成', 'batch'], ['批量任务组', 'batch'], ['目标', 'goal'], ['goal', 'goal'],
+])
+
+export function isIntakeGroup(item: TaskGroupDraft) {
+  return item.kind !== 'single' && item.kind !== 'goal'
+}
+
 function emptyImportedDraft(mapped: Record<string, unknown>): TaskGroupDraft {
+  const rowType = rowTypes.get(String(mapped.rowType ?? '').trim().toLowerCase())
+  // In the legacy template even single tasks used a column called 任务组名称.
+  const legacyName = rowType === 'single' && !('title' in mapped)
+  const name = String((legacyName ? mapped.groupTitle : mapped.title) ?? '').trim()
+  const groupTitle = legacyName ? '' : String(mapped.groupTitle ?? '').trim()
+  const goalTitle = String(mapped.goalTitle ?? '').trim()
+  const parent = String(mapped.parentGroupTitle ?? '').trim()
   const recurring = booleanValue(mapped.recurring)
   const allowSplit = !recurring && booleanValue(mapped.allowSplit)
+  const quantity = numberValue(mapped.quantity, 1)
+  const hasQuantity = Boolean(String(mapped.quantity ?? '').trim())
+  const generate = recurring || allowSplit || quantity > 1
+  // In a two-column task/group sheet the group is the parent, not a second title.
+  // A group-only sheet with a quantity remains compatible with the old full template.
+  const inferred = !name && groupTitle ? 'group'
+    : !name && goalTitle && !parent ? 'goal'
+    : !parent && !groupTitle && generate ? 'batch' : 'single'
+  const type = rowType ?? inferred
+  const kind = type === 'single' || type === 'goal' ? type : 'group'
+  const emptyGroup = type === 'empty' || (type === 'group' && !generate && (rowType === 'group' || !hasQuantity || quantity === 0))
   return {
-    title: String(mapped.title ?? '').trim(), subject: String(mapped.subject ?? '其他').trim() || '其他',
+    kind, emptyGroup: emptyGroup || undefined,
+    parentGroupTitle: (parent || (kind === 'single' ? groupTitle : '')) || undefined,
+    title: name || (kind === 'goal' ? goalTitle : kind === 'group' ? groupTitle : ''),
+    subject: String(mapped.subject ?? '其他').trim() || '其他',
     priority: numberValue(mapped.priority, 3) as Priority, unitMinutes: numberValue(mapped.unitMinutes, 30),
-    activityType: recurring ? 'recurring' : 'normal', dailyMax: mapped.dailyMax === undefined || mapped.dailyMax === '' ? undefined : numberValue(mapped.dailyMax, 1),
-    highIntensity: booleanValue(mapped.highIntensity), countInStats: booleanValue(mapped.countInStats, !recurring), quantity: numberValue(mapped.quantity, 1),
-    notes: mapped.notes === undefined ? undefined : String(mapped.notes).trim() || undefined, goalIds: [],
-    goalTitle: mapped.goalTitle === undefined ? undefined : String(mapped.goalTitle).trim() || undefined,
+    activityType: recurring ? 'recurring' : 'normal', dailyMax: mapped.dailyMax == null || mapped.dailyMax === '' ? undefined : numberValue(mapped.dailyMax, 1),
+    highIntensity: booleanValue(mapped.highIntensity), countInStats: booleanValue(mapped.countInStats, !recurring), quantity: emptyGroup && quantity === 0 ? 1 : quantity,
+    notes: mapped.notes == null ? undefined : String(mapped.notes).trim() || undefined, goalIds: [],
+    goalTitle: kind === 'goal' ? undefined : goalTitle || undefined,
     desiredDate: dateValue(mapped.desiredDate), latestDate: dateValue(mapped.latestDate), preferredDate: dateValue(mapped.preferredDate), fixedDate: dateValue(mapped.fixedDate),
     recurring, recurrenceStart: dateValue(mapped.recurrenceStart), recurrenceEnd: dateValue(mapped.recurrenceEnd), recurrenceWeekdays: weekdaysValue(mapped.recurrenceWeekdays),
     allowSplit, splitSessionMinutes: allowSplit && mapped.splitSessionMinutes !== undefined && mapped.splitSessionMinutes !== '' ? numberValue(mapped.splitSessionMinutes, 30) : undefined,
@@ -150,6 +181,14 @@ function emptyImportedDraft(mapped: Record<string, unknown>): TaskGroupDraft {
 export function validateImportedDraft(draft: TaskGroupDraft, row: number): IntakeImportIssue[] {
   const candidate = normalizedRowSchema.safeParse(draft)
   const issues: IntakeImportIssue[] = candidate.success ? [] : candidate.error.issues.map(issue => ({ row, field: fieldLabels[issue.path[0] as IntakeImportField] ?? String(issue.path[0] ?? ''), message: issue.message }))
+  if (draft.kind === 'goal' && (draft.recurring || draft.allowSplit || draft.fixedDate || draft.preferredDate || draft.quantity !== 1 || draft.prerequisiteGroupTitles?.length)) {
+    issues.push({ row, field: '录入类型', message: '目标只记录成果与期限，具体安排请写到任务行。' })
+  }
+  if (draft.emptyGroup && draft.quantity !== 1) issues.push({ row, field: '数量', message: '只建组时请留空数量；需要生成多项任务请选择批量生成。' })
+  if (draft.parentGroupTitle && draft.kind !== 'single') issues.push({ row, field: '所属任务组', message: '只有任务行可以填写所属任务组。' })
+  if (draft.kind === 'single' && (draft.quantity !== 1 || draft.recurring || draft.allowSplit)) issues.push({ row, field: '录入类型', message: '任务行每行只表示一个任务，重复和自动拆分请使用任务组。' })
+  if (draft.parentGroupTitle && (draft.prerequisiteGroupTitles?.length || draft.prerequisiteGroupIds?.length)) issues.push({ row, field: '前置任务组', message: '组内任务继承所属组的前置关系，请在任务组那一行设置。' })
+  if (draft.emptyGroup && (draft.recurring || draft.allowSplit || draft.fixedDate || draft.preferredDate)) issues.push({ row, field: '录入类型', message: '空任务组只定义分组。请给组内任务填写排期日期。' })
   if (draft.desiredDate && draft.latestDate && draft.desiredDate > draft.latestDate) issues.push({ row, field: '目标日期', message: '期望完成日不能晚于最晚完成日。' })
   if (draft.preferredDate && draft.fixedDate) issues.push({ row, field: '排期日期', message: '偏好排期日和固定排期日只能填写一个。' })
   if (draft.recurring && (!draft.recurrenceStart || !draft.recurrenceEnd)) issues.push({ row, field: '重复日期', message: '重复任务需要开始日期和结束日期。' })
@@ -160,14 +199,26 @@ export function validateImportedDraft(draft: TaskGroupDraft, row: number): Intak
 
 function parseMappedRow(mapped: Record<string, unknown>, row: number): IntakeImportReviewRow {
   const draft = emptyImportedDraft(mapped)
-  const issues = validateImportedDraft(draft, row)
+  const invalidFields: IntakeImportReviewRow['invalidFields'] = {}
+  const rowType = String(mapped.rowType ?? '').trim().toLowerCase()
+  if (rowType && !rowTypes.has(rowType)) invalidFields.rowType = { row, field: '录入类型', message: '请填写任务、任务组、目标或批量生成。' }
   const dateFields: Array<[IntakeImportField, string]> = [['desiredDate', '期望完成日'], ['latestDate', '最晚完成日'], ['preferredDate', '偏好排期日'], ['fixedDate', '固定排期日'], ['recurrenceStart', '重复开始'], ['recurrenceEnd', '重复结束']]
-  for (const [field, label] of dateFields) if (mapped[field] && !dateValue(mapped[field])) issues.push({ row, field: label, message: '请使用 YYYY-MM-DD、M月D日或“今天/明天”。' })
+  for (const [field, label] of dateFields) if (mapped[field] && !dateValue(mapped[field])) invalidFields[field] = { row, field: label, message: '请使用 YYYY-MM-DD、M月D日或“今天/明天”。' }
   for (const field of ['quantity', 'unitMinutes', 'priority', 'dailyMax', 'splitSessionMinutes'] as IntakeImportField[]) {
     const raw = mapped[field]
-    if (raw !== undefined && raw !== '' && typeof raw !== 'number' && !numberPattern.test(String(raw))) issues.push({ row, field: fieldLabels[field], message: '请输入数字。' })
+    if (raw != null && raw !== '' && typeof raw !== 'number' && !numberPattern.test(String(raw))) invalidFields[field] = { row, field: fieldLabels[field], message: '请输入数字。' }
   }
-  return { sourceRow: row, draft, issues }
+  return { sourceRow: row, draft, invalidFields, issues: [...validateImportedDraft(draft, row), ...Object.values(invalidFields)] }
+}
+
+// Revalidate only corrected cells. Editing a name must not silently accept a malformed date.
+export function editImportRow(row: IntakeImportReviewRow, patch: Partial<TaskGroupDraft>): IntakeImportReviewRow {
+  const draft = { ...row.draft, ...patch }
+  draft.parentGroupTitle = draft.parentGroupTitle?.trimStart() || undefined
+  draft.goalTitle = draft.goalTitle?.trimStart() || undefined
+  const invalidFields = { ...row.invalidFields }
+  for (const key of Object.keys(patch)) delete invalidFields[key === 'kind' ? 'rowType' : key as IntakeImportField]
+  return { ...row, draft, invalidFields, issues: [...validateImportedDraft(draft, row.sourceRow), ...Object.values(invalidFields)] }
 }
 
 export function rebuildImportResult(result: IntakeImportResult, reviewRows: IntakeImportReviewRow[]): IntakeImportResult {
@@ -189,7 +240,7 @@ export function parseTableRows(rows: unknown[][]): IntakeImportResult {
   const nonEmpty = rows.filter(row => row.some(cell => String(cell ?? '').trim()))
   if (!nonEmpty.length) return { drafts: [], issues: [{ row: 1, message: '没有识别到可导入内容。' }], skippedRows: 0 }
   const autoMapping = nonEmpty[0].map(headerKey)
-  const hasHeader = autoMapping.includes('title')
+  const hasHeader = autoMapping.some(field => field === 'title' || field === 'groupTitle' || field === 'goalTitle')
   const dataRows = hasHeader ? nonEmpty.slice(1) : nonEmpty
   const defaultFields: IntakeImportField[] = ['title', 'subject', 'quantity', 'unitMinutes', 'priority', 'dailyMax', 'notes']
   const table: IntakeImportTable = {
@@ -216,26 +267,38 @@ export function parseCsvText(text: string): unknown[][] {
 }
 
 function freeformDraft(line: string): TaskGroupDraft | undefined {
-  const clean = line.replace(/^[-*•\d.、)）\s]+/, '').trim(); if (!clean) return undefined
-  const minutes = numberValue(clean.match(/(?:每(?:套|项|次|张|篇|份|个|章|节|组)?|单次)?\s*(\d+)\s*分钟/)?.[1], 30)
-  const quantityMatch = clean.match(/(\d+)\s*(?:项|次|份|套|个|篇|章|节|张|组)/); const quantity = quantityMatch ? numberValue(quantityMatch[1], 1) : 1
-  const recurring = /每天|每日|天天/.test(clean); const dateToken = '(?:今天|明天|后天|\\d{4}[./年-]\\d{1,2}[./月-]\\d{1,2}日?|\\d{1,2}[./月-]\\d{1,2}日?)'
+  // Keep section numbers (3.1 / 第 3 节), exam codes (408) and exercise ranges intact.
+  const clean = line.replace(/^\s*(?:[-*•]|\d+[、)）]|\d+\.(?=\s))\s*/, '').trim()
+  if (!clean) return undefined
+  const prefix = clean.match(/^(任务组|任务|目标)\s*[:：]\s*(.+)$/)
+  if (prefix && prefix[1] !== '任务') return emptyImportedDraft({ rowType: prefix[1], title: prefix[2] })
+  const content = prefix?.[2] ?? clean
+  const minutesPattern = /(?:每(?:套|项|次|张|篇|份|个|章|节|组)?|单次)?\s*(\d+)\s*分钟/
+  const minutes = numberValue(content.match(minutesPattern)?.[1], 30)
+  const quantityMatch = !prefix && content.match(/(?<!第\s*)(?<![\d.－–—~-])(\d+)\s*(?:项|次|份|套|个|篇|张|组|[章节](?=\s*[，,；;]?\s*每[章节]))(?=\s|[，,；;]|$|每)/)
+  const quantity = quantityMatch ? numberValue(quantityMatch[1], 1) : 1
+  const recurring = !prefix && /每天|每日|天天/.test(content)
+  const dateToken = '(?:今天|明天|后天|\\d{4}[./年-]\\d{1,2}[./月-]\\d{1,2}日?|\\d{1,2}[./月-]\\d{1,2}日?)'
   const latestDateText = clean.match(new RegExp(`(?:最晚|截止|期限|到)?\\s*(${dateToken})(?:前|之前)`))?.[1] ?? clean.match(new RegExp(`(?:最晚|截止|期限|到)\\s*(${dateToken})`))?.[1]
   const desiredDateText = clean.match(new RegExp(`(?:期望|希望|目标)\\s*(${dateToken})`))?.[1]
   const preferredDateText = clean.match(new RegExp(`(?:偏好|优先|最好)\\s*(?:安排在)?\\s*(${dateToken})`))?.[1]
   const fixedDateText = clean.match(new RegExp(`(?:固定|必须|锁定)\\s*(?:安排在)?\\s*(${dateToken})`))?.[1]
   const desiredDate = dateValue(desiredDateText); const latestDate = dateValue(latestDateText); const preferredDate = dateValue(preferredDateText); const fixedDate = dateValue(fixedDateText)
   const subject = ['语文', '数学', '英语', '物理', '化学', '生物', '政治', '历史', '地理'].find(item => clean.includes(item)) ?? '其他'
-  const title = clean.replace(/(?:每(?:套|项|次|张|篇|份|个|章|节|组)?|单次)?\s*\d+\s*分钟/g, '').replace(/\d+\s*(?:项|次|份|套|个|篇|章|节|张|组)/g, '')
-    .replace(/(?:最晚|截止|期限|持续|期望|希望|目标|偏好|优先|最好|固定|必须|锁定|安排在|到)?\s*(?:\d{4}[./年-])?\d{1,2}[./月-]\d{1,2}日?(?:前|之前)?/g, '')
-    .replace(/(?:最晚|截止|期限|持续|期望|希望|目标|偏好|优先|最好|固定|必须|锁定|安排在|到)?\s*(?:今天|明天|后天)(?:前|之前)?/g, '')
-    .replace(/每天|每日|天天/g, '').replace(/(?:前)?完成$/g, '').replace(/[，,；;]+/g, ' ').replace(/\s+/g, ' ').trim()
+  const batch = recurring || quantity > 1 || Boolean(quantityMatch && /每.+分钟/.test(content))
+  let title = content.replace(minutesPattern, '')
+  if (quantityMatch && batch) title = title.replace(quantityMatch[0], '')
+  for (const token of [latestDateText, desiredDateText, preferredDateText, fixedDateText]) {
+    if (token) title = title.replace(new RegExp('(?:最晚|截止|期限|持续|期望|希望|目标|偏好|优先|最好|固定|必须|锁定|到)?\\s*(?:安排在)?\\s*' + token.replaceAll('.', '\\.') + '(?:之前|前)?'), '')
+  }
+  title = title.replace(/每天|每日|天天/g, '').replace(/(?:前)?完成$/g, '').replace(/[，,；;]+/g, ' ').replace(/\s+/g, ' ').trim()
   if (!title) return undefined
-  return { title, subject, priority: 3, unitMinutes: minutes, activityType: recurring ? 'recurring' : 'normal', highIntensity: false, countInStats: !recurring, quantity, goalIds: [], recurring, desiredDate, latestDate: latestDate ?? desiredDate, preferredDate, fixedDate, allowSplit: false, prerequisiteGroupIds: [] }
+  return { kind: batch ? 'group' : 'single', title, subject, priority: 3, unitMinutes: minutes, activityType: recurring ? 'recurring' : 'normal', highIntensity: false, countInStats: !recurring, quantity, goalIds: [], recurring, desiredDate, latestDate: latestDate ?? desiredDate, preferredDate, fixedDate, allowSplit: false, prerequisiteGroupIds: [] }
 }
 
 export function parsePastedText(text: string): IntakeImportResult {
-  const rows = parseCsvText(text); if (rows.some(row => row.length > 1)) return parseTableRows(rows)
+  const rows = parseCsvText(text)
+  if (rows.some(row => row.length > 1) || ['title', 'groupTitle', 'goalTitle'].includes(headerKey(rows[0]?.[0]) ?? '')) return parseTableRows(rows)
   const reviewRows = text.split(/\r?\n/).flatMap((line, index) => { const draft = freeformDraft(line); return draft ? [{ sourceRow: index + 1, draft, issues: validateImportedDraft(draft, index + 1) }] : [] })
   if (!reviewRows.length) return { drafts: [], issues: [{ row: 1, message: '没有识别到任务。可以每行写一个任务，或粘贴带表头的表格。' }], skippedRows: text.split(/\r?\n/).filter(Boolean).length }
   return rebuildImportResult({ drafts: [], issues: [], skippedRows: 0, reviewRows }, reviewRows)
@@ -243,19 +306,23 @@ export function parsePastedText(text: string): IntakeImportResult {
 
 export async function readIntakeFile(file: File): Promise<IntakeImportResult> {
   const lower = file.name.toLowerCase()
-  if (lower.endsWith('.csv') || lower.endsWith('.tsv') || lower.endsWith('.txt')) return parseTableRows(parseCsvText(await file.text()))
+  if (lower.endsWith('.txt')) return parsePastedText(await file.text())
+  if (lower.endsWith('.csv') || lower.endsWith('.tsv')) return parseTableRows(parseCsvText(await file.text()))
   if (lower.endsWith('.xlsx')) { const module = await import('read-excel-file/browser'); return parseTableRows(await module.readSheet(file) as unknown[][]) }
   return { drafts: [], issues: [{ row: 1, message: '仅支持 TXT、CSV、TSV 或 XLSX 任务清单。' }], skippedRows: 0 }
 }
 
 export function buildIntakeCsvTemplate() {
   const rows = [
-    ['任务组名称','科目','数量','单项分钟','优先级','每日上限','目标名称','期望完成日','最晚完成日','偏好排期日','固定排期日','重复','重复开始','重复结束','重复星期','允许拆分','每段分钟','前置任务组','计入统计','高强度','备注'],
-    ['数学套卷','数学','4','90','5','1','阶段测验准备','2026-08-20','2026-08-24','','','否','','','','是','45','','是','是','每套可以拆成两段'],
-    ['英语早读','英语','1','25','3','','','','','','','是','2026-08-10','2026-08-31','一,三,五','否','','','否','否','重复任务通常不计入正式计划统计'],
-    ['模拟考试','综合','1','120','5','','','','','',todayISO(),'否','','','','否','','数学套卷','是','是','固定日期会锁定排期'],
+    ['录入类型','名称','所属任务组','科目','预计分钟','偏好排期日','目标名称','最晚完成日','备注','数量','优先级','每日上限','期望完成日','固定排期日','重复','重复开始','重复结束','重复星期','允许拆分','每段分钟','前置任务组','计入统计','高强度'],
+    ['任务','观看第 3 节网课','栈与队列','数据结构','45',todayISO()],
+    ['任务','做选择题 1–20','栈与队列','数据结构','30',shiftDate(todayISO(), 1)],
+    ['任务','复习日语单词','','日语','20'],
+    ['任务组','栈与队列','','数据结构','','','完成数据结构第一轮复习'],
+    ['目标','完成数据结构第一轮复习','','','','','',shiftDate(todayISO(), 30)],
+    ['批量生成','数学模拟卷','','数学','90','','','','按数量生成编号任务','4','5','1'],
   ]
-  return `\uFEFF${rows.map(row => row.map(value => `"${String(value).replaceAll('"', '""')}"`).join(',')).join('\r\n')}`
+  return `\uFEFF${rows.map(row => rows[0].map((_, i) => row[i] ?? '').map(value => `"${String(value).replaceAll('"', '""')}"`).join(',')).join('\r\n')}`
 }
 
 export function intakeDraftIssues(draft: TaskGroupDraft, state: AppState): string[] {
@@ -265,21 +332,45 @@ export function intakeDraftIssues(draft: TaskGroupDraft, state: AppState): strin
   return Array.from(new Set(issues))
 }
 
-export function intakeDraftSignature(draft: Pick<TaskGroupDraft, 'title' | 'subject' | 'unitMinutes' | 'quantity'>) { return `${draft.subject.trim().toLowerCase()}|${draft.title.trim().toLowerCase()}|${Math.round(draft.unitMinutes)}|${Math.round(draft.quantity)}` }
+export function intakeDraftSignature(draft: TaskGroupDraft) {
+  return JSON.stringify([
+    draft.kind ?? 'group', Boolean(draft.emptyGroup), draft.parentGroupTitle?.trim().toLowerCase(),
+    draft.subject.trim().toLowerCase(), draft.title.trim().toLowerCase(), draft.unitMinutes, draft.quantity,
+    draft.preferredDate, draft.fixedDate, draft.desiredDate, draft.latestDate, draft.goalTitle, draft.goalIds,
+    Boolean(draft.recurring), draft.recurrenceStart, draft.recurrenceEnd, draft.recurrenceWeekdays, draft.notes,
+    draft.priority, draft.dailyMax, Boolean(draft.allowSplit), draft.splitSessionMinutes, draft.prerequisiteGroupTitles ?? [],
+    draft.prerequisiteGroupIds ?? [], draft.highIntensity, draft.countInStats,
+  ])
+}
 
-export function splitSessionCount(draft: Pick<TaskGroupDraft, 'quantity' | 'unitMinutes' | 'allowSplit' | 'splitSessionMinutes'>) {
+export function splitSessionCount(draft: Pick<TaskGroupDraft, 'kind' | 'quantity' | 'unitMinutes' | 'allowSplit' | 'splitSessionMinutes' | 'emptyGroup'>) {
+  if (draft.emptyGroup || draft.kind === 'goal') return 0
   return draft.allowSplit && draft.splitSessionMinutes && draft.splitSessionMinutes < draft.unitMinutes ? draft.quantity * Math.ceil(draft.unitMinutes / draft.splitSessionMinutes) : draft.quantity
 }
 
-export function intakeSummary(items: IntakeTaskGroupDraft[]) {
+export function intakeSummary(items: (TaskGroupDraft & { appliedAt?: string })[], existingGoals: AppState['goals'] = []) {
   const pending = items.filter(item => !item.appliedAt)
-  return {
-    groupCount: pending.length,
-    assignmentCount: pending.reduce((sum, item) => sum + (item.recurring ? 0 : splitSessionCount(item)), 0),
-    minutes: pending.reduce((sum, item) => {
-      if (!item.recurring) return sum + item.quantity * item.unitMinutes
-      if (!item.recurrenceStart || !item.recurrenceEnd) return sum
-      return sum + dateRange(item.recurrenceStart, item.recurrenceEnd).filter(date => !item.recurrenceWeekdays?.length || item.recurrenceWeekdays.includes(new Date(`${date}T12:00:00`).getDay())).length * item.unitMinutes
-    }, 0),
+  const groups = new Set<string>()
+  const goals = new Set<string>()
+  let assignmentCount = 0
+  let minutes = 0
+  for (const item of pending) {
+    const group = isIntakeGroup(item) ? item.title : item.parentGroupTitle
+    const goal = item.kind === 'goal' ? item.title : item.goalTitle
+    if (group) groups.add(group.trim().toLowerCase())
+    if (goal) goals.add(goal.trim().toLowerCase())
+    for (const id of item.goalIds) goals.add(existingGoals.find(goal => goal.id === id)?.title.trim().toLowerCase() ?? id)
+    if (item.emptyGroup || item.kind === 'goal') continue
+    if (item.recurring) {
+      if (!item.recurrenceStart || !item.recurrenceEnd) continue
+      const count = dateRange(item.recurrenceStart, item.recurrenceEnd)
+        .filter(date => !item.recurrenceWeekdays?.length || item.recurrenceWeekdays.includes(new Date(`${date}T12:00:00`).getDay())).length
+      assignmentCount += count
+      minutes += count * item.unitMinutes
+    } else {
+      assignmentCount += splitSessionCount(item)
+      minutes += item.quantity * item.unitMinutes
+    }
   }
+  return { groupCount: groups.size, goalCount: goals.size, assignmentCount, minutes }
 }

@@ -92,6 +92,7 @@ export function assignmentStateAtDate(
 }
 
 export function addInferredCompletionEntry(assignment: Assignment, date: string, createdAt = new Date().toISOString()) {
+  if (!assignment.estimatedMinutes && !assignment.remainingMinutes) return
   if ((assignment.timeEntries ?? []).some(entry => entry.source === 'inferred' && timeEntryDate(entry) === date)) return
   assignment.timeEntries.push({
     id: uid('time'),

@@ -5,6 +5,8 @@ import { nativeTaskDragAvailable } from '../src/components/TaskCard'
 
 function matchMediaFor(flags: { hover: boolean; fine: boolean; coarse: boolean }): typeof window.matchMedia {
   return ((query: string) => {
+    // Chrome 把未加括号的「and not (...)」解析为 not all，不能只按关键词模拟。
+    if (query.includes(' and not ')) return { matches: false, media: 'not all' } as MediaQueryList
     const wantsHover = query.includes('(hover: hover)')
     const wantsFine = query.includes('(pointer: fine)')
     const wantsNoCoarse = query.includes('not (any-pointer: coarse)')

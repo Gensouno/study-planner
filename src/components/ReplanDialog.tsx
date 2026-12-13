@@ -9,7 +9,6 @@ import type {
 } from '../types'
 import { dateRange, dayTypeLabel, fmtDate, fmtWeekday, getCapacity, minutesText } from '../lib/date'
 import { analyzePlan, effectiveMinutes, planningDayLoad } from '../lib/planner'
-import { Drawer } from './Drawer'
 import { Modal } from './Modal'
 import { NumericInput } from './NumericInput'
 import { nativeTaskDragAvailable } from './TaskCard'
@@ -621,15 +620,16 @@ export function ReplanDialog({
       </>}
     </Modal>
 
-    <Drawer
+    <Modal
       open={Boolean(open && detailDate && result && editedState)}
       title={detailDate ? `${fmtDate(detailDate)} · ${fmtWeekday(detailDate)}` : '逐日调整'}
       subtitle="在当前预览内调整；正式应用前不会写入计划。"
       onClose={() => setDetailDate(undefined)}
+      className="replan-day-detail"
       wide
     >
       {detailDate && result && editedState && <>
-        <div className="drawer-day-controls">
+        <div className="replan-day-controls">
           <label className="field"><span>日期类型</span><select value={detailType} onChange={event => changeDayType(detailDate, { type: event.target.value as DayType, customMinutes: dayTypeOverrides[detailDate]?.customMinutes })}>{(['regular', 'study', 'travel', 'custom'] as DayType[]).map(type => <option value={type} key={type}>{dayTypeLabel[type]}</option>)}</select></label>
           {detailType === 'custom' && <label className="field"><span>自定义容量（分钟）</span><NumericInput min={0} max={1440} value={dayTypeOverrides[detailDate]?.customMinutes ?? getCapacity(editedState, detailDate)} onValueChange={value => changeDayType(detailDate, { type: 'custom', customMinutes: value })}/></label>}
           <div className="day-type-impact">
@@ -649,8 +649,8 @@ export function ReplanDialog({
           onDecision={changeDecision}
           onDragStart={handlePreviewDragStart}
         />
-        <div className="drawer-actions"><button className="secondary-button" onClick={() => restoreDayType(detailDate)}><RotateCcw size={15}/>恢复原日期类型</button><button className="primary-button" onClick={() => setDetailDate(undefined)}>完成本日微调</button></div>
+        <div className="modal-actions"><button className="secondary-button" onClick={() => restoreDayType(detailDate)}><RotateCcw size={15}/>恢复原日期类型</button><button className="primary-button" onClick={() => setDetailDate(undefined)}>完成本日微调</button></div>
       </>}
-    </Drawer>
+    </Modal>
   </>
 }

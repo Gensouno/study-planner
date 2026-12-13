@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpRight, CheckCircle2, Download, X } from 'lucide-react'
+import { Backdrop } from './Backdrop'
 import {
   PWA_INSTALL_EVENT,
   installPlatform,
@@ -157,7 +158,7 @@ export function PwaInstallPrompt() {
     }
 
     const busyWithAnotherFlow = () => Boolean(document.querySelector(
-      '.guide-page, .tutorial-coachmark, .tutorial-offer-copy, .modal-backdrop, .drawer-backdrop, .pwa-guide-modal-backdrop'
+      '.guide-page, .tutorial-coachmark, .tutorial-offer-copy, .modal-backdrop, .pwa-guide-modal-backdrop'
     ))
 
     const showIfUseful = () => {
@@ -271,7 +272,7 @@ export function PwaInstallPrompt() {
       </div>
     </aside>}
 
-    {guideOpen && <div className="pwa-guide-modal-backdrop" role="presentation" onMouseDown={event => { if (event.currentTarget === event.target) setGuideOpen(false) }}>
+    {guideOpen && <Backdrop className="pwa-guide-modal-backdrop" onClose={() => setGuideOpen(false)}>
       <section className="pwa-guide-modal" role="dialog" aria-modal="true" aria-label="添加到主屏幕教程">
         <div className="pwa-guide-modal-head"><div><span>安装学习计划</span><strong>把网站放到主屏幕 / 桌面</strong></div><button type="button" aria-label="关闭安装教程" onClick={() => setGuideOpen(false)}><X size={19}/></button></div>
         <PwaInstallGuideContent platform={platform}/>
@@ -280,7 +281,7 @@ export function PwaInstallPrompt() {
           <button type="button" className="secondary-button" onClick={() => setGuideOpen(false)}>我知道了</button>
         </div>
       </section>
-    </div>}
+    </Backdrop>}
   </>
 }
 

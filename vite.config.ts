@@ -1,11 +1,16 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { localPlanApi } from './scripts/local-plan-api.mjs'
+import { localOfflineFallback } from './scripts/local-offline.mjs'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  ...(mode === 'local-offline' ? { base: '/_planner_offline/' } : {}),
   plugins: [
+    ...(mode === 'local-api' ? [localPlanApi(), localOfflineFallback()] : []),
     react(),
     VitePWA({
+      disable: mode === 'local-offline',
       registerType: 'prompt',
       includeAssets: ['favicon.svg', 'pwa-192x192.png', 'pwa-512x512.png'],
       manifest: {
@@ -32,6 +37,7 @@ export default defineConfig({
     })
   ],
   build: {
+    ...(mode === 'local-offline' ? { outDir: 'dist-local-offline' } : {}),
     rollupOptions: {
       output: {
         manualChunks(id) {
@@ -44,4 +50,4 @@ export default defineConfig({
       }
     }
   }
-})
+}))

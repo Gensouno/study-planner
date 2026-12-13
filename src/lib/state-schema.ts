@@ -34,7 +34,7 @@ const taskGroupSchema = z.object({
   targetDate: z.string(), dueDate: z.string(), dailyMax: z.number().optional(), recurring: z.boolean().optional(), recurrenceStart: z.string().optional(),
   recurrenceEnd: z.string().optional(), recurrenceWeekdays: z.array(z.number()).optional(), countInStats: z.boolean(), hidden: z.boolean().optional(),
   hiddenStandalone: z.boolean().optional(), flexibleDuration: z.boolean().optional(), allowSplit: z.boolean().optional(), splitSessionMinutes: z.number().optional(),
-  prerequisiteGroupIds: z.array(z.string()).optional(), memoryTask: z.boolean().optional(), activityType: z.string().optional(), highIntensity: z.boolean().optional(),
+  deadline: isoDate.optional(), prerequisiteGroupIds: z.array(z.string()).optional(), memoryTask: z.boolean().optional(), activityType: z.string().optional(), highIntensity: z.boolean().optional(),
   notes: z.string().optional(), sourceLabel: z.string().optional(), status: z.enum(['active', 'completed', 'archived']).optional(),
   createdAt: z.string().optional(), updatedAt: z.string().optional(), completedAt: z.string().optional(),
 }).partial({ id: true, subject: true, title: true, priority: true, quantity: true, unitMinutes: true, targetDate: true, dueDate: true, countInStats: true }).strict()
@@ -49,6 +49,7 @@ const statusEventSchema = z.object({
 }).strict()
 
 const assignmentSchema = z.object({
+  subject: z.string().optional(), priority: priority.optional(), deadline: isoDate.optional(), prerequisiteTaskIds: z.array(z.string()).optional(),
   id: z.string(), groupId: z.string(), index: z.number(), title: z.string(), scheduledDate: z.string().optional(), estimatedMinutes: z.number(),
   actualMinutes: z.number(), progress: z.number(), status: taskStatus, locked: z.boolean(), completedAt: z.string().optional(), notes: z.string().optional(),
   timeEntries: z.array(timeEntrySchema), statusHistory: z.array(statusEventSchema).optional(),
@@ -91,7 +92,7 @@ const planEventSchema = z.object({
 }).strict()
 
 const intakeTaskSchema = z.object({
-  id: z.string(), kind: z.enum(['single', 'group']).optional(), title: z.string(), subject: z.string(), priority, unitMinutes: z.number(), activityType: z.string(), dailyMax: z.number().optional(),
+  id: z.string(), kind: z.enum(['single', 'group', 'goal']).optional(), parentGroupTitle: z.string().optional(), emptyGroup: z.boolean().optional(), title: z.string(), subject: z.string(), priority, unitMinutes: z.number(), activityType: z.string(), dailyMax: z.number().optional(),
   highIntensity: z.boolean(), countInStats: z.boolean(), quantity: z.number(), notes: z.string().optional(), goalIds: z.array(z.string()), goalTitle: z.string().optional(),
   desiredDate: z.string().optional(), latestDate: z.string().optional(), preferredDate: z.string().optional(), fixedDate: z.string().optional(), recurring: z.boolean().optional(),
   recurrenceStart: z.string().optional(), recurrenceEnd: z.string().optional(), recurrenceWeekdays: z.array(z.number()).optional(), allowSplit: z.boolean().optional(),
@@ -103,13 +104,9 @@ const intakeTaskSchema = z.object({
 const intakeBatchSchema = z.object({
   id: z.string(), name: z.string(), status: z.enum(['editing', 'pending', 'calculating', 'applied', 'archived']), source: z.enum(['manual', 'paste', 'csv', 'xlsx', 'mixed']),
   taskGroups: z.array(intakeTaskSchema), createdAt: z.string(), updatedAt: z.string(), lastEditedItemId: z.string().optional(),
-  formDraft: z.object({
-    title: z.string().optional(), subject: z.string().optional(), priority, unitMinutes: z.number().optional(), activityType: z.string().optional(),
-    dailyMax: z.number().optional(), highIntensity: z.boolean().optional(), countInStats: z.boolean().optional(), quantity: z.number().optional(),
-    notes: z.string().optional(), goalIds: z.array(z.string()).optional(), goalTitle: z.string().optional(), desiredDate: z.string().optional(), latestDate: z.string().optional(),
-    preferredDate: z.string().optional(), fixedDate: z.string().optional(), recurring: z.boolean().optional(), recurrenceStart: z.string().optional(), recurrenceEnd: z.string().optional(),
-    recurrenceWeekdays: z.array(z.number()).optional(), allowSplit: z.boolean().optional(), splitSessionMinutes: z.number().optional(), prerequisiteGroupIds: z.array(z.string()).optional(),
-  }).partial().strict().optional(), archivedAt: z.string().optional(),
+  formDraft: intakeTaskSchema.omit({
+    id: true, createdAt: true, updatedAt: true, source: true, appliedAt: true, appliedGroupId: true, appliedAssignmentId: true,
+  }).partial().optional(), archivedAt: z.string().optional(),
 }).partial({ id: true, name: true, status: true, source: true, taskGroups: true, createdAt: true, updatedAt: true }).strict()
 
 const baselineSchema = z.object({

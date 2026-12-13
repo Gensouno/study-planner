@@ -158,7 +158,9 @@ export interface TaskGroup {
   allowSplit?: boolean
   /** 允许拆分时，每次学习的目标分钟数。 */
   splitSessionMinutes?: number
-  /** 任务组级前置依赖，组内任务必须晚于这些任务组的已排任务。 */
+  /** 本地表格中的截止提示，不自动推算或修改日期。 */
+  deadline?: ISODate
+  /** 任务组级前置依赖；本地版只提示，不强制分日。 */
   prerequisiteGroupIds?: string[]
   memoryTask?: boolean
   activityType?: TaskActivityType
@@ -194,7 +196,12 @@ export interface AssignmentStatusEvent {
 
 export interface Assignment {
   id: string
+  /** 空字符串表示独立任务，无须创建隐藏组。 */
   groupId: string
+  subject?: Subject
+  priority?: Priority
+  deadline?: ISODate
+  prerequisiteTaskIds?: string[]
   index: number
   title: string
   scheduledDate?: string
@@ -605,6 +612,9 @@ export interface NewTaskDraft {
 }
 
 export interface TaskGroupDraft {
+  kind?: IntakeItemKind
+  parentGroupTitle?: string
+  emptyGroup?: boolean
   title: string
   subject: Subject
   priority: Priority
@@ -639,7 +649,7 @@ export interface TaskGroupDraft {
 
 export type IntakeBatchStatus = 'editing' | 'pending' | 'calculating' | 'applied' | 'archived'
 export type IntakeBatchSource = 'manual' | 'paste' | 'csv' | 'xlsx' | 'mixed'
-export type IntakeItemKind = 'single' | 'group'
+export type IntakeItemKind = 'single' | 'group' | 'goal'
 
 export interface IntakeTaskGroupDraft extends TaskGroupDraft {
   /** 旧批次没有该字段时按任务组处理。 */

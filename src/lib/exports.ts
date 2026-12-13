@@ -1,5 +1,6 @@
 import type { AppState, Assignment, TaskGroup } from '../types'
 import { dateRange, dayTypeLabel, fmtDate, fmtWeekday, getCapacity, getDayConfig, minutesText, shiftDate, todayISO } from './date'
+import { isVisibleGroup, taskCategory } from './task-display'
 import { aggregateDaily } from './stats'
 import { allGoalProgress } from './goals'
 import { allDurationSuggestions } from './planner'
@@ -71,7 +72,11 @@ function toCsv(rows: unknown[][]) {
 }
 
 function activeGroupMap(state: AppState) {
-  return new Map(state.taskGroups.filter(group => !group.hidden).map(group => [group.id, group]))
+  return new Map(state.taskGroups.filter(isVisibleGroup).map(group => [group.id, group]))
+}
+
+function exportCategory(groups: Map<string, TaskGroup>, task: Assignment) {
+  return task.groupId ? groups.get(task.groupId) : taskCategory(groups, task)
 }
 
 const subjectSvgColors: Record<string, string> = {
@@ -175,7 +180,7 @@ export function buildCalendarSvg(state: AppState, month: string, options: { show
     }
     const visibleTasks = showAllTasks ? tasks : tasks.slice(0, 6)
     visibleTasks.forEach((task, taskIndex) => {
-      const group = groups.get(task.groupId)
+      const group = exportCategory(groups, task)
       const taskY = y + 88 + taskIndex * 25
       const color = subjectSvgColors[group?.subject ?? '其他'] ?? subjectSvgColors.其他
       const opacity = task.status === 'done' ? '.52' : '1'
@@ -228,7 +233,7 @@ export function buildTaskTableSvg(state: AppState, range: ExportRange, columns: 
   const partial = assignments.filter(item => item.status === 'partial').length
   const tableTop = margin + titleHeight
   const rowValue = (assignment: Assignment, column: TaskTableImageColumn, availableWidth: number) => {
-    const group = groups.get(assignment.groupId)
+    const group = exportCategory(groups, assignment)
     const maxCharacters = Math.max(4, Math.floor((availableWidth - 24) / 15))
     if (column === 'date') return assignment.scheduledDate ?? ''
     if (column === 'task') return shortText(assignment.title, maxCharacters)
@@ -326,7 +331,7 @@ export function downloadSvgAsPng(filename: string, svg: string) {
 function assignmentsInRange(state: AppState, range: ExportRange) {
   const groups = activeGroupMap(state)
   return state.assignments
-    .filter(item => item.scheduledDate && item.scheduledDate >= range.start && item.scheduledDate <= range.end && groups.has(item.groupId))
+    .filter(item => item.scheduledDate && item.scheduledDate >= range.start && item.scheduledDate <= range.end && (!item.groupId || groups.has(item.groupId)))
     .sort((a, b) => (a.scheduledDate ?? '').localeCompare(b.scheduledDate ?? '') || a.title.localeCompare(b.title))
 }
 
@@ -350,7 +355,7 @@ export function buildCalendarCsv(state: AppState, range: ExportRange) {
       continue
     }
     for (const assignment of assignments) {
-      const group = groups.get(assignment.groupId)
+      const group = exportCategory(groups, assignment)
       rows.push([
         date,
         fmtWeekday(date),
@@ -403,7 +408,7 @@ export function buildCalendarIcs(state: AppState, range: ExportRange, generatedA
     `X-WR-CALNAME:${icsEscape(state.settings.planName)}`,
   ]
   for (const assignment of assignmentsInRange(state, range)) {
-    const group = groups.get(assignment.groupId)
+    const group = exportCategory(groups, assignment)
     const date = assignment.scheduledDate!
     const description = [
       `任务组：${group?.title ?? '未分组'}`,
@@ -469,7 +474,7 @@ export function buildTimeLedgerCsv(state: AppState, range: ExportRange) {
   const groups = activeGroupMap(state)
   const rows: unknown[][] = [['归属日期', '任务', '任务组', '科目', '分钟', '来源', '创建时间', '修改时间', '记录ID']]
   for (const assignment of state.assignments) {
-    const group = groups.get(assignment.groupId)
+    const group = exportCategory(groups, assignment)
     if (!group) continue
     let recorded = 0
     for (const entry of assignment.timeEntries ?? []) {
@@ -575,7 +580,7 @@ function subjectSummaryForExport(state: AppState, range: ExportRange) {
   // 任务数和完成数沿用统计页口径：展示当前科目下的全部任务，
   // 但计划分钟和实际分钟仍只统计被纳入统计的任务组。
   for (const assignment of state.assignments) {
-    const group = groups.get(assignment.groupId)
+    const group = exportCategory(groups, assignment)
     if (!group) continue
     const summary = ensure(group.subject)
     const groupSummary = ensureGroup(summary, group)
@@ -596,7 +601,7 @@ function subjectSummaryForExport(state: AppState, range: ExportRange) {
     plannedItems.push({ assignment, groupId: assignment.groupId, date: assignment.scheduledDate, minutes: assignment.estimatedMinutes })
   }
   for (const item of plannedItems) {
-    const group = groups.get(item.groupId)
+    const group = !item.groupId && item.assignment ? taskCategory(groups, item.assignment) : groups.get(item.groupId)
     if (!isCountedForExport(group, state.settings.countWordsTime)) continue
     const summary = ensure(group!.subject)
     const groupSummary = ensureGroup(summary, group!)
@@ -604,7 +609,7 @@ function subjectSummaryForExport(state: AppState, range: ExportRange) {
     groupSummary.planned += Math.max(0, item.minutes)
   }
   for (const assignment of state.assignments) {
-    const group = groups.get(assignment.groupId)
+    const group = exportCategory(groups, assignment)
     if (!isCountedForExport(group, state.settings.countWordsTime)) continue
     let recorded = 0
     for (const entry of assignment.timeEntries ?? []) {
@@ -626,9 +631,9 @@ function subjectSummaryForExport(state: AppState, range: ExportRange) {
   }
 
   for (const summary of bySubject.values()) {
-    const subjectItems = state.assignments.filter(assignment => groups.get(assignment.groupId)?.subject === summary.subject)
+    const subjectItems = state.assignments.filter(assignment => exportCategory(groups, assignment)?.subject === summary.subject)
     const completed = subjectItems.filter(assignment => {
-      const group = groups.get(assignment.groupId)
+      const group = exportCategory(groups, assignment)
       return Boolean(group && isCountedForExport(group, state.settings.countWordsTime) && assignment.status === 'done' && assignment.actualMinutes > 0)
     })
     const estimated = completed.reduce((sum, assignment) => sum + Math.max(0, assignment.estimatedMinutes), 0)
@@ -820,7 +825,7 @@ function ledgerRowsForExport(state: AppState, range: ExportRange): ExportLedgerR
   const groups = activeGroupMap(state)
   const rows: ExportLedgerRow[] = []
   for (const assignment of state.assignments) {
-    const group = groups.get(assignment.groupId)
+    const group = exportCategory(groups, assignment)
     if (!group) continue
     let recorded = 0
     for (const entry of assignment.timeEntries ?? []) {
@@ -889,9 +894,9 @@ export function buildStatisticsReportHtml(state: AppState, range: ExportRange, r
     const group = groups.get(item.groupId)
     return Boolean(group && item.scheduledDate && item.scheduledDate < today && item.status !== 'done')
   }).length
-  const changedTasks = state.assignments.filter(item => item.previousDate && groups.has(item.groupId)).length
+  const changedTasks = state.assignments.filter(item => item.previousDate && (!item.groupId || groups.has(item.groupId))).length
   const activeTasks = state.assignments.filter(item => groups.has(item.groupId)).length
-  const carryovers = state.assignments.filter(item => item.scheduleSource === 'carryover' && groups.has(item.groupId)).length
+  const carryovers = state.assignments.filter(item => item.scheduleSource === 'carryover' && (!item.groupId || groups.has(item.groupId))).length
   const priorityRows = [5, 3, 2, 1, 0].map(priority => {
     const ids = new Set(state.taskGroups.filter(group => group.priority === priority && !group.hidden).map(group => group.id))
     const items = state.assignments.filter(item => ids.has(item.groupId))
@@ -1045,7 +1050,7 @@ function buildCalendarTaskDetailsHtml(state: AppState, range: ExportRange) {
   const groups = activeGroupMap(state)
   const assignments = assignmentsInRange(state, range)
   const rows = assignments.map(assignment => {
-    const group = groups.get(assignment.groupId)
+    const group = exportCategory(groups, assignment)
     return `<tr><td>${html(assignment.scheduledDate)}</td><td>${html(group?.subject ?? '其他')}</td><td>${html(assignment.title)}</td><td>${assignment.estimatedMinutes} 分钟</td><td>${html(taskStatusLabel[assignment.status])}</td></tr>`
   }).join('')
   return `<section class="calendar-details"><h2>每日任务明细</h2><p class="muted">月历格子用于快速浏览；以下清单保留这个月份的全部任务，不会因格子高度被隐藏。</p><div class="table-wrap"><table><thead><tr><th>日期</th><th>科目</th><th>任务</th><th>预计</th><th>状态</th></tr></thead><tbody>${rows || '<tr><td colspan="5">这个月份没有已排期任务。</td></tr>'}</tbody></table></div></section>`

@@ -1,4 +1,4 @@
-import { Check, Clock3, Ellipsis, Lock, Play, Unlock } from 'lucide-react'
+import { Check, Clock3, Ellipsis, Lock, Play, Settings, Unlock } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { Assignment, TaskGroup } from '../types'
 import { minutesText } from '../lib/date'
@@ -10,10 +10,10 @@ export function nativeTaskDragAvailable(matchMedia: ((query: string) => MediaQue
   // 触屏笔记本（Windows/Edge 常见）主指针是 fine 且支持 hover，但同时也存在 coarse 触摸指针，
   // 只判断 (hover:hover)+(pointer:fine) 会误放行，因此再排除 any-pointer: coarse。
   // 只有纯鼠标桌面环境（无任何粗指针）才启用原生拖拽；触屏仍保留点击/计时等全部操作。
-  return matchMedia('(hover: hover) and (pointer: fine) and not (any-pointer: coarse)').matches
+  return matchMedia('(hover: hover) and (pointer: fine) and (not (any-pointer: coarse))').matches
 }
 
-export function TaskCard({ assignment, group, onComplete, onOpenTimer, compact = false, tutorialTarget = false, tutorialLocked = false, tutorialDisabled = false, onTutorialBlocked }: { assignment: Assignment; group: TaskGroup; onComplete: (assignment: Assignment) => void; onOpenTimer: (assignment: Assignment) => void; compact?: boolean; tutorialTarget?: boolean; tutorialLocked?: boolean; tutorialDisabled?: boolean; onTutorialBlocked?: (message?: string) => void }) {
+export function TaskCard({ assignment, group, onComplete, onOpenTimer, onSettings, compact = false, tutorialTarget = false, tutorialLocked = false, tutorialDisabled = false, onTutorialBlocked }: { assignment: Assignment; group: TaskGroup; onComplete: (assignment: Assignment) => void; onOpenTimer: (assignment: Assignment) => void; onSettings?: (id: string) => void; compact?: boolean; tutorialTarget?: boolean; tutorialLocked?: boolean; tutorialDisabled?: boolean; onTutorialBlocked?: (message?: string) => void }) {
   const { state, updateAssignment, startTimer } = useApp()
   const [tick, setTick] = useState(0)
   const [menuOpen, setMenuOpen] = useState(false)
@@ -42,6 +42,11 @@ export function TaskCard({ assignment, group, onComplete, onOpenTimer, compact =
 
   void tick
   const elapsed = active ? timer.accumulatedSeconds + (timer.running && timer.startedAt ? Math.floor((Date.now() - timer.startedAt) / 1000) : 0) : 0
+
+  const openSettings = onSettings && !tutorialLocked && !compact ? () => {
+    setMenuOpen(false)
+    onSettings(assignment.id)
+  } : undefined
 
   const complete = () => {
     if (tutorialDisabled) { onTutorialBlocked?.('教程中先完成高亮任务'); return }
@@ -72,7 +77,9 @@ export function TaskCard({ assignment, group, onComplete, onOpenTimer, compact =
         {assignment.status === 'done' ? <Check size={18} /> : null}
       </button>
       <div className="task-main">
-        <div className="task-title-row"><span className={`subject-pill subject-${group.subject}`}>{group.subject}</span><strong>{assignment.title}</strong>{assignment.intentStrength === 'manual' && !assignment.locked && <span className="task-intent-badge">手动优先</span>}{assignment.locked && <span className="task-lock-badge">已锁定</span>}</div>
+        <div className="task-title-row"><span className={`subject-pill subject-${group.subject}`}>{group.subject}</span><strong>{openSettings
+          ? <button type="button" className="task-title-button" onClick={openSettings} title="编辑任务设置">{assignment.title}</button>
+          : assignment.title}</strong>{assignment.intentStrength === 'manual' && !assignment.locked && <span className="task-intent-badge">手动优先</span>}{assignment.locked && <span className="task-lock-badge">已锁定</span>}</div>
         <div className="task-meta">
           <span>{group.flexibleDuration && assignment.actualMinutes === 0 ? `参考 ${minutesText(assignment.estimatedMinutes)}` : `预计 ${minutesText(assignment.estimatedMinutes)}`}</span>
           {assignment.actualMinutes > 0 && <span>实际 {minutesText(assignment.actualMinutes)}</span>}
@@ -93,6 +100,8 @@ export function TaskCard({ assignment, group, onComplete, onOpenTimer, compact =
           <button className={`icon-button subtle ${tutorialLocked ? 'tutorial-disabled-control' : ''}`} aria-disabled={tutorialLocked || undefined} onClick={() => tutorialLocked ? onTutorialBlocked?.('教程中暂不重新打开已完成任务') : setMenuOpen(value => !value)} aria-label="更多任务操作" title="更多"><Ellipsis size={18} aria-hidden="true"/></button>
           {menuOpen && <div className="task-more-menu"><button onClick={reopen}>重新打开任务</button><small>会先再次确认，已记录时间不会删除。</small></div>}
         </div>}
+        {openSettings && <button type="button" className="icon-button subtle task-settings-action" onClick={openSettings}
+          aria-label={`任务设置：${assignment.title}`} title="任务设置"><Settings size={17} aria-hidden="true"/></button>}
       </div>}
     </article>
   )

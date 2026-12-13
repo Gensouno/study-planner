@@ -14,7 +14,7 @@ const settings = app
 const statsPage = read('src/components/StatsPage.tsx')
 const statsLib = read('src/lib/stats.ts')
 const modal = read('src/components/Modal.tsx')
-const drawer = read('src/components/Drawer.tsx')
+const replan = read('src/components/ReplanDialog.tsx')
 
 const checks = []
 const add = (name, pass, evidence) => checks.push({ name, pass: Boolean(pass), evidence })
@@ -32,7 +32,7 @@ add('文本编辑使用草稿后一次保存', /taskTitleDraft/.test(app) && /pe
 add('批量移动使用日期选择器', /bulkMoveDialog/.test(app) && /预览批量移动/.test(app) && !/window\.prompt\('输入目标日期/.test(app), '桌面和手机均使用同一日期表单')
 add('导入和恢复先预览差异', /replacementPreview/.test(settings) && /覆盖当前计划前预览/.test(settings), 'JSON、云端和冲突备份统一预览')
 add('算法和维护设置默认折叠', /settings-advanced/.test(settings) && /高级排期设置|恢复与维护/.test(settings), '普通用户不先面对内部参数')
-add('模态草稿不会因误点背景消失', !/onMouseDown=\{onClose\}/.test(modal + drawer), '长表单只通过明确关闭或取消退出')
+add('每日执行和逐日调整使用居中弹窗，点外侧空白关闭', modal.includes('<Backdrop className="modal-backdrop" onClose={onClose}>') && /<Modal\s+open\s+className="stats-day-detail"/.test(statsPage) && /<Modal\s+open=\{Boolean\(open && detailDate/.test(replan), '共用 Modal 和 Backdrop；嵌套关闭和拖动检查见 tests/modal.test.tsx')
 add('统计页使用独立纯函数', /from '..\/lib\/stats'/.test(statsPage) && /export function aggregateDaily/.test(statsLib), '统计口径可独立运行验证')
 add('今日容量只在相关场景询问', /canIncludeToday/.test(read('src/components/AdjustmentIntentDialog.tsx')) && /todayMode/.test(read('src/components/AdjustmentIntentDialog.tsx')) && /今天额外可用分钟/.test(read('src/components/AdjustmentIntentDialog.tsx')), '只有重新安排范围包含今天时，才显示今天额外接收分钟；减负操作不重复询问')
 add('计划调整入口显示当前问题数量', /currentIssueCount/.test(app) && /个问题需处理/.test(app), '无问题时保持“计划有变化”入口，有问题时直接显示数量')

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { Drawer } from '../src/components/Drawer'
 import { Modal } from '../src/components/Modal'
 
 afterEach(() => {
@@ -8,6 +9,49 @@ afterEach(() => {
   vi.restoreAllMocks()
   document.body.style.overflow = ''
   document.documentElement.style.overflow = ''
+})
+
+describe('Centered dialogs', () => {
+  it('closes only on a complete outside click, not an inside click or a drag across the edge', () => {
+    const close = vi.fn()
+    const behind = vi.fn()
+    render(<div onClick={behind}><Modal open title="详情" onClose={close}><input /></Modal></div>)
+    const input = screen.getByRole('textbox')
+    const backdrop = screen.getByRole('dialog').parentElement!
+    fireEvent.click(input)
+    fireEvent.click(screen.getByRole('dialog'))
+    behind.mockClear()
+    fireEvent.pointerDown(input)
+    fireEvent.pointerUp(backdrop)
+    fireEvent.click(backdrop)
+    fireEvent.pointerDown(backdrop)
+    fireEvent.pointerUp(input)
+    fireEvent.click(backdrop)
+    expect(close).not.toHaveBeenCalled()
+    fireEvent.pointerDown(backdrop)
+    fireEvent.pointerUp(backdrop)
+    expect(close).not.toHaveBeenCalled()
+    fireEvent.click(backdrop)
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(behind).not.toHaveBeenCalled()
+  })
+
+  it('centers even legacy drawer calls and keeps the underlying preview open', () => {
+    const closePreview = vi.fn()
+    const closeDay = vi.fn()
+    render(<>
+      <Modal open title="预览" onClose={closePreview}>外层</Modal>
+      <Drawer open wide title="详细调整" subtitle="仅预览" onClose={closeDay}>内层</Drawer>
+    </>)
+    const detail = screen.getByRole('dialog', { name: '详细调整' })
+    expect(detail.classList.contains('modal-card')).toBe(true)
+    expect(detail.querySelector('.modal-subtitle')?.textContent).toBe('仅预览')
+    fireEvent.click(detail.parentElement!)
+    expect(closeDay).toHaveBeenCalledTimes(1)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(closeDay).toHaveBeenCalledTimes(2)
+    expect(closePreview).not.toHaveBeenCalled()
+  })
 })
 
 describe('Modal viewport portal', () => {
