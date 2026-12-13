@@ -1,11 +1,11 @@
 # 学习计划 · 阶段 0 / 1 验收报告
 2026-12-13 · 仅 Apple Silicon 本地测试版，非正式发布。
 
-**阶段 0 验收通过，已合入 Fork 的 main。阶段 1 独立预览包及核心离线链路通过本机测试；GitHub 仅上传 M01–M04，完整验收仍有阻塞。** 本次止于此。现有 Chrome 启动器、日常学习数据及实验归档均保留，未为测试迁移真实计划。
+**阶段 0 验收通过，已合入 Fork 的 main。阶段 1 独立预览包及核心离线链路通过本机测试；源码和验收记录已上传，系统操作及云端仍待实测。** 本次止于此。现有 Chrome 启动器、日常学习数据及实验归档均保留，未为测试迁移真实计划。
 
 ## 交付与版本
 - 交付目录相对本机下载目录：`学习计划备份/工程基线-20261213-122513/macOS-0.10.0-alpha.1/`。从此处直接打开 `学习计划.app`。原应用同名，**不要拖到「应用程序」替换**。初次打开显示空白录入是正常现象。
-- 产物来自 `c7c049a`，本地标签 `v0.10.0-alpha.1`。arm64，配置最低系统 13.0，仅实测 macOS 27.2.1。CLI --no-sign；仅 Mach-O 链接器 ad-hoc 标记，无 Developer ID、无公证，无正式 Release。
+- 产物来自 `c7c049a`，源码标签 [v0.10.0-alpha.1](https://github.com/Gensouno/study-planner/tree/v0.10.0-alpha.1)。arm64，配置最低系统 13.0，仅实测 macOS 27.2.1。CLI --no-sign；仅 Mach-O 链接器 ad-hoc 标记，无 Developer ID、无公证，无正式 Release。
 - `学习计划_0.10.0-alpha.1_aarch64.dmg` SHA-256：`1e86c1e33cc9b2187ab34ffe9b5a05c51e94bbb6f4118a43b14724fc5de7e4d8`。
 - `学习计划.app/Contents/MacOS/study-planner` 主程序 SHA-256：`c1b0d7150635300cbb42fdcea5c31e40dc96b529d7c2ffe4c47c34dbd7a50af4`。目录不是单个文件，另以只读挂载和递归比较核对完整 APP。
 - 上层目录保留工作区原始快照、baseline.bundle、日志及独立启动截图，仅本机保存。源码、构建命令和回滚见 [测试](../TESTING.md) 与 [迁移](../MIGRATION.md)。
@@ -26,8 +26,9 @@
 
 ## GitHub 归档 · 2026-12-13
 - [Gensouno/study-planner](https://github.com/Gensouno/study-planner) 是 yhwlwl/study-planner 的公开 Fork。仅向 origin 推送；未改上游。基线标签 [v0.9.3-fork.1](https://github.com/Gensouno/study-planner/tree/v0.9.3-fork.1) 对应工作区快照，不包含后续文档提交。
-- 阶段 0：git fetch 和 git ls-remote 核对主线 acd83efc491c5001a720e679ad646e75d8eb6def、两个任务分支、附注标签对象及其目标。git diff --exit-code docs/project-charter origin/main 退出 0。验收使用相同源码的基线测试，未重复构建。
-- 阶段 1：[草稿 PR #2](https://github.com/Gensouno/study-planner/pull/2) 截止 4cf24b0。M01–M04 逐分支比对通过；此 PR 缺少 M05，不用它重现安装包。APP 主程序与 DMG 按交付清单复核通过。具体分支及交接见 [进度](PROGRESS.md)。
+- 阶段 0：[PR #1](https://github.com/Gensouno/study-planner/pull/1) 归档基线，[PR #4](https://github.com/Gensouno/study-planner/pull/4) 更新验收记录。主线 e4c542f 与已测试基线 7131564 仅有 Markdown 文档差异。
+- 阶段 1：以 [完整草稿 PR #3](https://github.com/Gensouno/study-planner/pull/3) 为准，包含 [PR #2](https://github.com/Gensouno/study-planner/pull/2) 的 M01–M04、M05 及交接记录。构建请检出 c7c049a；之后只更新文档。APP 主程序与 DMG 按交付清单复核通过。
+- Git 登录与工作流权限问题已解决。用 git ls-remote 核对 Fork 上的 11 个分支、两个阶段标签对象与目标提交。上游历史标签 v0.8.15 不属于本次衍生版归档。具体分支见 [进度](PROGRESS.md)。
 
 ## 验收矩阵
 下列 PASS 命令均退出 0，原始日志仅在本机。门槛源自[总纲](../study-planner-development-kit/ACCEPTANCE.md)，实测不等同于未执行的系统级检查。
@@ -45,9 +46,10 @@
 | 系统操作 | NOT RUN | 系统文件选择/覆盖面板、实际另存 PDF、物理睡眠唤醒、跨版本覆盖安装和卸载未实测。不得用进程重启替代睡眠或升级。签名公证和正式发布不在当前范围 |
 | 真实数据 | BLOCKED | 未获授权，禁止迁移、覆盖、卸载。不同客户端不自动互通，不要两边同时维护正式计划 |
 | GitHub 基线 | PASS | 公开 Fork、来源、分支及版本标签均已核对；PR #1 已合并。 |
-| GitHub 预览版 | BLOCKED | GitHub 拒绝写入 .github/workflows/quality.yml（缺少 workflow 权限），后续推送基线记录时 Git 登录失败。M05、alpha 标签及交接记录尚未上传。预览工作流仅完成本机检查，未在远端执行。 |
+| GitHub 预览版 | PASS | M01–M05、工作流、验收记录及 alpha 标签均已推送。草稿 PR #3 未合入主线，未发布安装包。 |
+| 远端 CI | NOT RUN | 核对时 Actions 未返回工作流运行记录。本机测试及工作流 YAML 检查不能代替远端 CI。 |
 
 ## 后续接手
-1. 恢复本机 Git 登录与工作流写权限后，按[进度](PROGRESS.md)核对并推送缺失分支和标签；校验远端目标。不得移除工作流绕开权限。预览版只作草稿评审，不合并或发布。
+1. 检查本机改动、[草稿 PR #3](https://github.com/Gensouno/study-planner/pull/3) 与 [Actions](https://github.com/Gensouno/study-planner/actions) 的最新状态。若需启用 Fork 的 Actions，先确认仓库设置变更权限。预览版保持草稿，等待剩余验收。
 2. 系统保存面板和打印需用户在独立测试包用合成计划试存；后续按授权补充云端、睡眠和升级验证。既有打包体积与动态导入警告列为待评估，不在本阶段重构。
 3. 手工回退：关闭独立版，重新打开原 Chrome 启动器；保留两边备份。如需恢复源码，在新目录检出阶段标签，禁止覆盖当前树。等待用户指示，不进入阶段 2。
