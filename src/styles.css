@@ -2664,6 +2664,11 @@ html.mac-window:has(.mac-shell) { overflow: hidden; }
   display: block;
   height: var(--mac-toolbar-height);
 }
+/* Short pages still need a nonzero scroll range for WebKit's native
+   rubber banding. The toolbar spacer already occupies the rest. */
+.mac-page-scroll > .page-content {
+  min-height: calc(100% - var(--mac-toolbar-height) + 2px / var(--ui-zoom, 1));
+}
 .mac-page-scroll:focus-visible { outline-offset: -2px; }
 .mac-window:has(.modal-backdrop) .mac-page-scroll { overflow-y: hidden; }
 
@@ -2725,5 +2730,6 @@ html.mac-window:has(.mac-shell) { overflow: hidden; }
   .mac-shell .main-area { height: auto; }
   .mac-page-scroll { position: static; overflow: visible; }
   .mac-page-scroll::before { display: none; }
+  .mac-page-scroll > .page-content { min-height: 0; }
   .mac-sidebar-toggle, .mac-utility-drag { display: none; }
 }

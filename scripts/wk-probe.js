@@ -128,6 +128,25 @@ async ({next, event, edited, worker, restart}) => {
       scroll(100000)
       await wait(() => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop < 2, 'bottom edge')
       check(scroller.scrollTop > 0 && still() && window.scrollY === 0, 'chrome aligned at bottom edge')
+      const shortScroller = document.createElement('div')
+      shortScroller.className = 'mac-page-scroll'
+      const shortContent = shortScroller.appendChild(document.createElement('div'))
+      shortContent.className = 'page-content'
+      shortContent.textContent = '短页面'
+      scroller.parentElement.appendChild(shortScroller)
+      try {
+        for (const zoom of ['80', '125']) {
+          select('界面缩放', zoom)
+          await pause(100)
+          const range = shortScroller.scrollHeight - shortScroller.clientHeight
+          shortScroller.scrollTo({ top: 100, behavior: 'instant' })
+          check(range > 0 && range <= 3 && shortScroller.scrollTop > 0 && still() &&
+            window.scrollY === 0, 'short page has isolated edge range at '+zoom+'%')
+        }
+      } finally {
+        shortScroller.remove()
+        select('界面缩放', '110')
+      }
       const action = $('.topbar-actions [aria-label*="计划"]')
       const rect = action.getBoundingClientRect()
       check(action.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)), 'toolbar actions still clickable')
