@@ -105,7 +105,6 @@ async function recordMetric(eventType: MetricEventType, metadata: Record<string,
 
 function githubSource(anchor: HTMLAnchorElement) {
   if (anchor.dataset.analyticsSource) return anchor.dataset.analyticsSource
-  if (anchor.classList.contains('sidebar-repo-link')) return 'sidebar'
   if (anchor.closest('.guide-page')) return 'guide'
   if (anchor.closest('.settings-page')) return 'settings'
   return (anchor.textContent?.trim() || 'other').slice(0, 80)

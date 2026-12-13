@@ -32,6 +32,7 @@ async ({next, event, edited, worker, restart}) => {
   try {
     await wait(()=>$('nav'),'启动')
     check(location.protocol==='tauri:' && !navigator.serviceWorker?.controller,'WK / local')
+    check(!$('.sidebar a[href*="github.com"]') && $('.sidebar .collapse-button'), 'sidebar navigation')
     if(restart) {
       const data=await read()
       check(data.assignments[0].title===edited && data.timer.running && Date.now()>data.timer.startedAt,'restart timer + edit')
