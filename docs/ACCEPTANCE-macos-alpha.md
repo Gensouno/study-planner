@@ -1,7 +1,7 @@
 # 学习计划 · 阶段 0 / 1 验收报告
 2026-12-13 · 仅 Apple Silicon 本地测试版，非正式发布。
 
-**阶段 0 本地通过，GitHub 交付阻塞。阶段 1 已生成可独立运行的测试版，核心离线链路通过；仍有待实测项，不做稳定版验收。** 本次止于此。现有 Chrome 启动器、日常学习数据及实验归档均保留，未为测试迁移真实计划。
+**阶段 0 验收通过，已合入 Fork 的 main。阶段 1 独立预览包及核心离线链路通过本机测试；GitHub 仅上传 M01–M04，完整验收仍有阻塞。** 本次止于此。现有 Chrome 启动器、日常学习数据及实验归档均保留，未为测试迁移真实计划。
 
 ## 交付与版本
 - 交付目录相对本机下载目录：`学习计划备份/工程基线-20261213-122513/macOS-0.10.0-alpha.1/`。从此处直接打开 `学习计划.app`。原应用同名，**不要拖到「应用程序」替换**。初次打开显示空白录入是正常现象。
@@ -16,13 +16,18 @@
 | 任务 | 分支 / 提交 | 范围与证据 |
 |---|---|---|
 | B01 | chore/local-baseline · dd76d09 | 工作树快照，v0.9.3-fork.1；独立解包通过 146 项测试、类型和双构建，git bundle verify 通过 |
-| B02 | docs/project-charter · 7131564 | 根级规则、总纲、进度和验收记录，包清点及 diff 审查。本地 main 快进到此 |
+| B02 | docs/project-charter · 7131564 | 根级规则、总纲、进度和验收记录，包清点及 diff 审查。[PR #1](https://github.com/Gensouno/study-planner/pull/1) 已合入 main，合并提交 acd83ef 与此提交文件树一致 |
 | M01 | feat/tauri-macos · c1ebc33 | src-tauri、Vite desktop、TableSession、App 条件入口、WK 测试宿主；类型、146 项、WK、clippy 通过 |
 | M02 | feat/macos-documents · af387c5 | 文档 IPC、打印、导出调用及降级提示；13 项 Web 回归、3 项 Rust、WK 文件验证通过 |
 | M03 | test/macos-acceptance · e4769b4 | 仅验收窗口处理后台节流，验证进程重启及离线 |
 | M04 | feat/macos-migration · 4cf24b0 | 备份输入边界、历史保留、陈旧预览保护；2 项专测、WK 导入与撤销通过 |
 | M05 | build/macos-preview · c7c049a | APP、DMG、许可资源、PR 只读工作流；本机验收如下 |
-| 交接 | docs/macos-acceptance | 文档及验收证据顶端提交，以 git log 和本机交付清单定位 |
+| 交接 | docs/macos-acceptance | 5928462 · 首次本机验收报告 |
+
+## GitHub 归档 · 2026-12-13
+- [Gensouno/study-planner](https://github.com/Gensouno/study-planner) 是 yhwlwl/study-planner 的公开 Fork。仅向 origin 推送；未改上游。基线标签 [v0.9.3-fork.1](https://github.com/Gensouno/study-planner/tree/v0.9.3-fork.1) 对应工作区快照，不包含后续文档提交。
+- 阶段 0：git fetch 和 git ls-remote 核对主线 acd83efc491c5001a720e679ad646e75d8eb6def、两个任务分支、附注标签对象及其目标。git diff --exit-code docs/project-charter origin/main 退出 0。验收使用相同源码的基线测试，未重复构建。
+- 阶段 1：[草稿 PR #2](https://github.com/Gensouno/study-planner/pull/2) 截止 4cf24b0。M01–M04 逐分支比对通过；此 PR 缺少 M05，不用它重现安装包。APP 主程序与 DMG 按交付清单复核通过。具体分支及交接见 [进度](PROGRESS.md)。
 
 ## 验收矩阵
 下列 PASS 命令均退出 0，原始日志仅在本机。门槛源自[总纲](../study-planner-development-kit/ACCEPTANCE.md)，实测不等同于未执行的系统级检查。
@@ -39,9 +44,10 @@
 | lint / 云端 | N/A / BLOCKED | 工程没有独立 JS lint 命令。未配置获授权的 Supabase 测试环境；登录登出、云同步、账号切换和断线重连未实测。Web 的已有实现保留，当前独立包仅本机使用 |
 | 系统操作 | NOT RUN | 系统文件选择/覆盖面板、实际另存 PDF、物理睡眠唤醒、跨版本覆盖安装和卸载未实测。不得用进程重启替代睡眠或升级。签名公证和正式发布不在当前范围 |
 | 真实数据 | BLOCKED | 未获授权，禁止迁移、覆盖、卸载。不同客户端不自动互通，不要两边同时维护正式计划 |
-| GitHub | BLOCKED | 已授权公开 Fork 及推送。upstream 可读；Gensouno/study-planner 查询未找到，连接器不提供 Fork 创建操作，本机无已登录 gh。未设置 origin、未推送、未提交 PR、未运行远程 CI、未发布。工作流仅完成本机 YAML 与对应命令检查 |
+| GitHub 基线 | PASS | 公开 Fork、来源、分支及版本标签均已核对；PR #1 已合并。 |
+| GitHub 预览版 | BLOCKED | GitHub 拒绝写入 .github/workflows/quality.yml（缺少 workflow 权限），后续推送基线记录时 Git 登录失败。M05、alpha 标签及交接记录尚未上传。预览工作流仅完成本机检查，未在远端执行。 |
 
 ## 后续接手
-1. 先在 GitHub 创建或提供实际的用户 Fork；核对 owner、parent、可见性及 tags，确认写权限后才配置 origin。重新审查增量，逐分支推送、比对远程 SHA，PR 目标为用户 Fork 而非上游。若 Actions 文件写入受限，保留本地提交请求正确授权，不绕开权限或强推。
+1. 恢复本机 Git 登录与工作流写权限后，按[进度](PROGRESS.md)核对并推送缺失分支和标签；校验远端目标。不得移除工作流绕开权限。预览版只作草稿评审，不合并或发布。
 2. 系统保存面板和打印需用户在独立测试包用合成计划试存；后续按授权补充云端、睡眠和升级验证。既有打包体积与动态导入警告列为待评估，不在本阶段重构。
 3. 手工回退：关闭独立版，重新打开原 Chrome 启动器；保留两边备份。如需恢复源码，在新目录检出阶段标签，禁止覆盖当前树。等待用户指示，不进入阶段 2。
