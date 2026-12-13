@@ -16,3 +16,4 @@
 - upstream 只读；origin 仅为已确认的用户 Fork。不得上传本机路径、个人记录、密钥、真实迁移样本或原始诊断日志。只在隔离数据、端口和浏览器配置下测试；不要停止用户服务或改动日常客户端。
 - 保持产品名「学习计划」、原项目 App、横屏、居中弹窗及点外关闭；保留任务/任务组/目标区别、手动排期、计时和历史。禁止用实验版 LocalWorkspace 替换。当前只做 0、1，未获新指示不得开始阶段 2。
 - 同步维护 README、ROADMAP、CHANGELOG、ARCHITECTURE、DECISIONS、TESTING、MIGRATION、进度及真实 GitHub 交付状态。每阶段报告列出验证、问题、回滚、产物及授权条件。
+- 已切换的 Mac 以独立版 WKWebView 为唯一日常数据源。旧 CSV、Chrome 缓存和 plan CLI 不与其同步，不可用来改现行计划或重放迁移。同标识副本可能共享日常数据，回归必须使用隔离标识及 profile。

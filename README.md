@@ -4,13 +4,13 @@
 
 ## macOS 本地测试版 · 0.10.0-alpha.1
 
-只在单独目录打开「学习计划.app」，**不要覆盖同名日常应用**。独立 WKWebView 使用空白的本机计划，不会自动读写现有表格。开发需要 Xcode Command Line Tools、Rust stable 和 Node/npm。执行 `npm ci`，再执行 `npm run desktop:build`，输出在 `src-tauri/target/release/bundle/{macos,dmg}`。开发调试为 `npm run desktop:dev`。未使用 Developer ID 或公证；不提供绕过系统安全限制的安装方式。
+新安装不会自动导入 Chrome 表格；迁移前先备份两端。开发需要 Xcode Command Line Tools、Rust stable 和 Node/npm。执行 `npm ci`，再执行 `npm run desktop:build`，输出在 `src-tauri/target/release/bundle/{macos,dmg}`。开发调试为 `npm run desktop:dev`。未使用 Developer ID 或公证；不提供绕过系统安全限制的安装方式。
 
 [进度](docs/PROGRESS.md) · [验收报告](docs/ACCEPTANCE-macos-alpha.md) · [路线](ROADMAP.md) · [架构](ARCHITECTURE.md) · [决策](DECISIONS.md) · [验证](TESTING.md) · [迁移与回退](MIGRATION.md) · [变更](CHANGELOG.md)
 
-## 保留的日常入口
+## 日常入口与旧版区别
 
-> **这台 Mac 使用「学习计划」**：打开「应用程序 → 学习计划」。保留原版「今日」和月历的月、周视图，直接读写「下载/学习计划数据」中的表格。日后只在本工程微调。见[使用、批量改期与恢复](docs/local-plan-api.md)和[改造交接](docs/学习计划改造交接.md)。下文为上游说明。
+打开「应用程序 → 学习计划」，在「设置 → 数据与恢复」导出当前 JSON。切换后，旧表格和 [Chrome 版批量命令](docs/local-plan-api.md) 不再更新独立版。请勿在两个版本同时维护正式计划。下文为上游说明。
 
 > **An adaptive, execution-aware study planner for long-term goals. It combines batch task intake with minimal-disturbance schedule repair: collect first, schedule once, then keep repairing the plan as reality changes — with deadline/capacity constraints, manual/locked-task protection, multiple scheduling proposals, plan diff & impact analysis, explainable conflict resolution, preview-before-apply, and plan version restore.**
 

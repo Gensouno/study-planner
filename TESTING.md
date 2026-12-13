@@ -19,3 +19,8 @@ npm run desktop:build
 sandbox-exec -p '(version 1) (allow default) (deny network-outbound (remote tcp) (remote udp))' node scripts/test-wk.mjs
 ```
 在干净导出目录执行 Web 验证。另在隔离 Chrome 中测试 SW 必须等 active.state 为 activated 才重载。初次仅等 active 导致接管超时，修正测试时序后确认有控制器、可离线重载，临时修改测试构建的 sw.js 后可收到等待更新提示。未操作真实用户 Chrome 配置。
+
+## M06 · 2026-12-13 本机切换
+核对同一数据归属、源版本与计时；复制表格目录并以 diff -qr 核对，保留目标快照。使用现有 decode 和 validateBackup 校验，比较导入预览。仅在本次获授权的空白目标，以临时 WK 宿主使用同一标识、桌面前端与应用的文件导入、确认覆盖流程；未直接改写数据库。宿主已移除，不分发。
+
+导入与重启读回均比较完整状态，核对任务、组、目标、排期、进度、用时、流水及其关联、计时、版本、批次、复盘和变更记录。允许补齐默认日期和科目、更新数据修订号及更新时间；原值逐项保留。另行核对原 CSV 的稳定编号与任务关联。停用旧服务后，从应用程序目录启动与构建产物一致的 APP，确认今日页正常显示。原客户端及回退说明已归档，未执行破坏性回退、升级或卸载测试。
