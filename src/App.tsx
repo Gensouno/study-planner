@@ -1,3 +1,6 @@
+import { validateBackup, normalizeReplacement } from './platform/backup'
+import { printDesktop, saveDocument } from './platform/documents'
+import { desktop } from './platform/desktop'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
@@ -46,7 +49,6 @@ import { CloudRevisionConflictError, downloadSnapshot, getSession, preparePortab
 import { buildCalendarPrintHtml, buildCalendarSvg, downloadSvgAsPng, safeExportName } from './lib/exports'
 import { Analytics } from '@vercel/analytics/react'
 import { SCHEMA_VERSION } from './types'
-import { validateStateInput } from './lib/state-schema'
 import { localTables } from './lib/use-local-plan-api'
 import { isVisibleGroup, taskCategory } from './lib/task-display'
 import { getTimerElapsedSeconds } from './lib/timer'
@@ -1331,7 +1333,7 @@ export default function App() {
           <button onClick={() => void initializeAccount('blank')}><strong>直接从空白开始</strong><span>创建新的账号计划；游客数据仍独立保留在本机。</span></button>
         </div>
       </Modal>
-      <PwaUpdatePrompt />
+      {import.meta.env.MODE !== 'desktop' && <PwaUpdatePrompt />}
       {tutorialBlockedNotice && <div className="tutorial-blocked-notice" role="status">{tutorialBlockedNotice}</div>}
       {!localTables && <Analytics />}
     </div>
@@ -1888,6 +1890,7 @@ function CalendarPage({ onPrepared, onOpenAdjustment, onAddTask, tutorialMode = 
   }
   const currentCalendarMonth = format(month, 'yyyy-MM')
   const openCalendarPrint = () => {
+    if (desktop) return void printDesktop(buildCalendarPrintHtml(state, currentCalendarMonth))
     const reportWindow = window.open('', '_blank')
     if (!reportWindow) {
       setCalendarExportNotice('浏览器阻止了月历窗口，请允许本站打开新窗口后重试。')
@@ -1904,7 +1907,7 @@ function CalendarPage({ onPrepared, onOpenAdjustment, onAddTask, tutorialMode = 
   const downloadCalendarImage = () => {
     setCalendarExportNotice('正在生成当前月份 PNG……')
     void downloadSvgAsPng(`${safeExportName(state.settings.planName)}-${currentCalendarMonth}-calendar.png`, buildCalendarSvg(state, currentCalendarMonth))
-      .then(() => setCalendarExportNotice('月历 PNG 已开始下载。'))
+      .then(saved => setCalendarExportNotice(!saved ? '' : desktop ? '月历 PNG 已保存。' : '月历 PNG 已开始下载。'))
       .catch(error => setCalendarExportNotice(error instanceof Error ? error.message : '月历图片生成失败，请稍后重试。'))
   }
   const openOverflow = (date: string, event: React.MouseEvent) => {
@@ -2481,7 +2484,7 @@ function SettingsPage({ sessionUserId, sessionEmail, cloudMessage, onCloudUpload
   const [planNameDraft,setPlanNameDraft]=useState(state.settings.planName)
   const [subjectDraft,setSubjectDraft]=useState('')
   const [versionOpen,setVersionOpen]=useState<AppState['planVersions'][number]>()
-  const [replacementPreview,setReplacementPreview]=useState<{label:string;state:AppState}>()
+  const [replacementPreview,setReplacementPreview]=useState<{label:string;state:AppState;original?:AppState}>()
   const [recoverySnapshots,setRecoverySnapshots]=useState<DataRecoverySnapshot[]>([])
   const fileRef=useRef<HTMLInputElement>(null)
   useEffect(() => setPlanNameDraft(state.settings.planName), [state.settings.planName])
@@ -2489,12 +2492,41 @@ function SettingsPage({ sessionUserId, sessionEmail, cloudMessage, onCloudUpload
   const versionDiff = versionOpen ? previewPlanVersion(versionOpen.id) : undefined
   const exportJson=()=>downloadBlob(JSON.stringify(state,null,2),`study-plan-v0.8-${todayISO()}.json`,'application/json')
   const exportCsv=()=>{const groups=new Map(state.taskGroups.map(group=>[group.id,group]));const rows=[['科目/类别','任务','计划日期','状态','预计分钟','实际分钟','进度','优先级','排期来源','用户意图']];for(const item of state.assignments){const group=taskCategory(groups,item);if(group)rows.push([group.subject,item.title,item.scheduledDate??'',item.status,String(item.estimatedMinutes),String(item.actualMinutes),String(item.progress),String(group.priority),item.scheduleSource,item.intentStrength])}downloadBlob('\ufeff'+rows.map(row=>row.map(csvEscape).join(',')).join('\n'),`study-plan-${todayISO()}.csv`,'text/csv;charset=utf-8')}
-  const importJson=(file:File)=>{const reader=new FileReader();reader.onload=()=>{void(async()=>{try{const parsed=JSON.parse(String(reader.result)) as unknown;const validation=validateStateInput(parsed,'json');if(!validation.success||!validation.data){await preserveRecoverySnapshot(namespace,parsed,'invalid-data','json',validation.issues);setRecoverySnapshots(await listRecoverySnapshots(namespace));window.alert(`无法识别这个备份文件。\n\n${validation.issues.slice(0,4).join('\n')}`);return}const incomingVersion=Number(validation.data.schemaVersion??validation.data.version??0);if(incomingVersion<SCHEMA_VERSION)await preserveRecoverySnapshot(namespace,parsed,'before-migration','json');await preserveRecoverySnapshot(namespace,state,'before-replacement','json');setRecoverySnapshots(await listRecoverySnapshots(namespace));setReplacementPreview({label:`导入备份：${file.name}`,state:normalizeState(validation.data)})}catch{window.alert('无法识别这个备份文件。')}})()};reader.readAsText(file)}
+  const importJson = async (file: File) => {
+    try {
+      const parsed: unknown = JSON.parse(await file.text())
+      const validation = validateBackup(parsed, 'json')
+      if (!validation.success || !validation.data) {
+        await preserveRecoverySnapshot(namespace, parsed, 'invalid-data', 'json', validation.issues)
+        setRecoverySnapshots(await listRecoverySnapshots(namespace))
+        window.alert(`无法识别这个备份文件。\n\n${validation.issues.slice(0, 4).join('\n')}`)
+        return
+      }
+      const incomingVersion = validation.data.schemaVersion ?? validation.data.version
+      if (incomingVersion < SCHEMA_VERSION) await preserveRecoverySnapshot(namespace, parsed, 'before-migration', 'json')
+      await preserveRecoverySnapshot(namespace, state, 'before-replacement', 'json')
+      setRecoverySnapshots(await listRecoverySnapshots(namespace))
+      setReplacementPreview({ label: `导入备份：${file.name}`, state: normalizeReplacement(validation.data), original: state })
+    } catch {
+      window.alert('无法读取备份或保存恢复副本，未覆盖当前计划。')
+    }
+  }
   const login=async(kind:'in'|'up')=>{try{setAuthMessage('处理中……');await(kind==='in'?signIn(email,password):signUp(email,password));setAuthMessage(kind==='in'?'登录成功，正在恢复云端计划':'注册请求已提交，请检查邮箱。')}catch(error){setAuthMessage(error instanceof Error?error.message:'操作失败')}}
   const cloudUpload=async()=>{try{const timestamp=await onCloudUpload();setAuthMessage(`已同步：${new Date(timestamp).toLocaleString()}`)}catch(error){setAuthMessage(error instanceof Error?error.message:'同步失败')}}
   const cloudDownload=async()=>{try{const cloud=await downloadSnapshot(sessionUserId);if(!cloud){setAuthMessage('云端尚无数据');return}setReplacementPreview({label:'从云端恢复当前计划',state:normalizeState({...cloud.state,replanHistory:state.replanHistory,conflictBackups:state.conflictBackups,planVersions:state.planVersions})})}catch(error){setAuthMessage(error instanceof Error?error.message:'下载失败')}}
   const restoreConflict=(raw:string)=>{try{const parsed=JSON.parse(raw) as AppState;setReplacementPreview({label:'恢复同步冲突备份',state:normalizeState(parsed)})}catch{window.alert('冲突备份已损坏，无法恢复。')}}
-  const openRecoverySnapshot=(snapshot:DataRecoverySnapshot)=>{try{const parsed=JSON.parse(snapshot.raw) as unknown;const validation=validateStateInput(parsed,'snapshot');if(!validation.success||!validation.data){window.alert(`这个副本仍然损坏，建议先下载后人工检查。\n\n${validation.issues.slice(0,4).join('\n')}`);return}setReplacementPreview({label:`恢复安全副本：${new Date(snapshot.createdAt).toLocaleString()}`,state:normalizeState(validation.data)})}catch{window.alert('这个副本不是有效 JSON，可下载后人工检查。')}}
+  const openRecoverySnapshot=(snapshot:DataRecoverySnapshot)=>{try{const parsed=JSON.parse(snapshot.raw) as unknown;const validation=validateBackup(parsed,'snapshot');if(!validation.success||!validation.data){window.alert(`这个副本仍然损坏，建议先下载后人工检查。\n\n${validation.issues.slice(0,4).join('\n')}`);return}setReplacementPreview({label:`恢复安全副本：${new Date(snapshot.createdAt).toLocaleString()}`,state:normalizeReplacement(validation.data),original:state})}catch{window.alert('这个副本不是有效 JSON，可下载后人工检查。')}}
+  const confirmReplacement = () => {
+    if (!replacementPreview) return
+    if (desktop && replacementPreview.original && replacementPreview.original !== state) {
+      setReplacementPreview(undefined)
+      window.alert('当前计划已更新，请重新导入并核对预览。')
+      return
+    }
+    replaceState(replacementPreview.state, true)
+    setReplacementPreview(undefined)
+    setAuthMessage('已完成恢复，可使用“恢复上一步”撤销')
+  }
   const recoveryReason=(reason:DataRecoverySnapshot['reason'])=>reason==='before-migration'?'迁移前自动备份':reason==='invalid-data'?'已隔离的损坏数据':reason==='before-replacement'?'覆盖前自动备份':'云同步冲突副本'
   const addSubject=()=>{const value=subjectDraft.trim();if(!value)return;updateSettings({customSubjects:Array.from(new Set([...state.settings.customSubjects,value]))});setSubjectDraft('')}
   const prepareSettingsChange = (patch: Partial<AppState['settings']>, title: string, type: PlanChangeEvent['type'] = 'rule-change') => {
@@ -2560,10 +2592,10 @@ function SettingsPage({ sessionUserId, sessionEmail, cloudMessage, onCloudUpload
     <SettingsSection title="计划版本与恢复" description="重大变更保存为本机版本，最多 10 个。完整历史当前仅存于此设备，不进入普通 Supabase 自动保存载荷。"><div className="history-list">{state.planVersions.length?[...state.planVersions].reverse().map(version=><div className="history-row" key={version.id}><div><strong>{version.reason}</strong><span>{new Date(version.timestamp).toLocaleString()} · 移动 {version.summary.movedTaskCount} 项 · 影响 {version.summary.affectedDateCount} 日</span><small>本机版本 · schema v{version.schemaVersion}</small></div><div className="button-wrap"><button className="secondary-button" onClick={()=>setVersionOpen(version)}>查看恢复差异</button></div></div>):<p className="muted-text">还没有重大计划版本。</p>}</div></SettingsSection>
     {state.replanHistory.length > 0 && <SettingsSection title="旧版恢复记录" description="仅在检测到旧版本历史时显示。"><div className="history-list">{[...state.replanHistory].reverse().map(entry=><div className="history-row" key={entry.id}><div><strong>{entry.label}</strong><span>{new Date(entry.createdAt).toLocaleString()} · 移动 {entry.moveCount} 项</span></div><div className="button-wrap">{entry.afterSnapshot&&<button className="secondary-button" onClick={()=>setHistoryEntry(entry)}>查看差异</button>}<button className="secondary-button" onClick={()=>restoreReplanHistory(entry.id)}>恢复</button></div></div>)}</div></SettingsSection>}
     </div></details>
-    <SettingsSection title="数据与恢复" description={`当前数据空间：${namespace==='guest'?'游客演示':sessionEmail??'个人账号'}。JSON 备份可能包含个人计划，请妥善保管。`}><div className="button-wrap"><button className="secondary-button" onClick={exportJson}><Download size={16}/>导出 JSON</button><button className="secondary-button" onClick={exportCsv}><FileDown size={16}/>导出 CSV</button><button className="secondary-button" onClick={()=>window.print()}><FileDown size={16}/>打印 / 导出 PDF</button><button className="secondary-button" onClick={()=>fileRef.current?.click()}><Upload size={16}/>导入 JSON</button><input ref={fileRef} type="file" accept="application/json" hidden onChange={event=>event.target.files?.[0]&&importJson(event.target.files[0])}/><button className="secondary-button" disabled={!canUndo} onClick={undo}><RotateCcw size={16}/>恢复上一步</button>{namespace==='guest'&&<><button className="secondary-button" onClick={()=>window.confirm('恢复完整功能演示计划？当前游客修改会被覆盖。')&&resetAll('demo')}>恢复演示计划</button><button className="secondary-button" onClick={()=>window.confirm('从空白计划开始？当前游客数据会被清空。')&&resetAll('blank')}>从空白开始</button></>}<button className="danger-button" onClick={()=>window.confirm('确认重置当前数据空间？请先导出备份。')&&resetAll(namespace==='guest'?'demo':'blank')}><Trash2 size={16}/>重置计划</button></div>{state.conflictBackups.length>0&&<div className="conflict-backups"><strong>同步冲突备份</strong><p>不同设备冲突会保留副本，不静默覆盖。</p>{state.conflictBackups.slice(-5).reverse().map((raw,index)=><div key={index}><span>备份 {state.conflictBackups.length-index}</span><div className="button-wrap"><button className="text-button" onClick={()=>restoreConflict(raw)}>恢复</button><button className="text-button" onClick={()=>downloadBlob(raw,`study-plan-conflict-${index+1}.json`,'application/json')}>下载</button></div></div>)}</div>}</SettingsSection>
+    <SettingsSection title="数据与恢复" description={`当前数据空间：${namespace==='guest'?'游客演示':sessionEmail??'个人账号'}。JSON 备份可能包含个人计划，请妥善保管。`}><div className="button-wrap"><button className="secondary-button" onClick={exportJson}><Download size={16}/>导出 JSON</button><button className="secondary-button" onClick={exportCsv}><FileDown size={16}/>导出 CSV</button><button className="secondary-button" onClick={()=>desktop ? void printDesktop() : window.print()}><FileDown size={16}/>打印 / 导出 PDF</button><button className="secondary-button" onClick={()=>fileRef.current?.click()}><Upload size={16}/>导入 JSON</button><input ref={fileRef} type="file" accept="application/json" hidden onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void importJson(file)}}/><button className="secondary-button" disabled={!canUndo} onClick={undo}><RotateCcw size={16}/>恢复上一步</button>{namespace==='guest'&&<><button className="secondary-button" onClick={()=>window.confirm('恢复完整功能演示计划？当前游客修改会被覆盖。')&&resetAll('demo')}>恢复演示计划</button><button className="secondary-button" onClick={()=>window.confirm('从空白计划开始？当前游客数据会被清空。')&&resetAll('blank')}>从空白开始</button></>}<button className="danger-button" onClick={()=>window.confirm('确认重置当前数据空间？请先导出备份。')&&resetAll(namespace==='guest'?'demo':'blank')}><Trash2 size={16}/>重置计划</button></div>{state.conflictBackups.length>0&&<div className="conflict-backups"><strong>同步冲突备份</strong><p>不同设备冲突会保留副本，不静默覆盖。</p>{state.conflictBackups.slice(-5).reverse().map((raw,index)=><div key={index}><span>备份 {state.conflictBackups.length-index}</span><div className="button-wrap"><button className="text-button" onClick={()=>restoreConflict(raw)}>恢复</button><button className="text-button" onClick={()=>downloadBlob(raw,`study-plan-conflict-${index+1}.json`,'application/json')}>下载</button></div></div>)}</div>}</SettingsSection>
     {supabaseConfigured && <SettingsSection title="账号与同步" description="登录不会覆盖游客计划；首次使用账号时可选择是否导入。">{sessionEmail?<div className="cloud-panel"><div><Cloud size={20}/><span>已登录：{sessionEmail}</span></div><div className="button-wrap"><button className="secondary-button" onClick={cloudUpload}>立即上传</button><button className="secondary-button" onClick={cloudDownload}>从云端恢复</button><button className="secondary-button" onClick={()=>signOut()}>退出登录</button></div></div>:<div className="auth-form"><input type="email" placeholder="邮箱" value={email} onChange={event=>setEmail(event.target.value)}/><input type="password" placeholder="密码" value={password} onChange={event=>setPassword(event.target.value)}/><button className="primary-button" onClick={()=>login('in')}>登录</button><button className="secondary-button" onClick={()=>login('up')}>注册</button></div>}{(authMessage||cloudMessage)&&<p className="settings-message">{authMessage||cloudMessage}</p>}</SettingsSection>}
 
-    <Modal open={Boolean(replacementPreview)} title="覆盖当前计划前预览" onClose={()=>setReplacementPreview(undefined)} wide mobileFullscreen>{replacementPreview&&<><p><strong>{replacementPreview.label}</strong></p><div className="proposal-summary-grid"><div><strong>{state.assignments.length} → {replacementPreview.state.assignments.length}</strong><span>任务</span></div><div><strong>{state.goals.length} → {replacementPreview.state.goals.length}</strong><span>目标</span></div><div><strong>{state.calendarConstraints.length} → {replacementPreview.state.calendarConstraints.length}</strong><span>日期约束</span></div><div><strong>{state.assignments.filter(item=>item.status==='done').length} → {replacementPreview.state.assignments.filter(item=>item.status==='done').length}</strong><span>已完成记录</span></div></div><div className="alert warning"><Sparkles size={18}/><div><strong>当前状态会先进入撤销历史</strong><span>恢复或导入后可立即使用“恢复上一步”；本机计划版本不会被普通云端恢复覆盖。</span></div></div><div className="modal-actions"><button className="secondary-button" onClick={()=>setReplacementPreview(undefined)}>取消</button><button className="primary-button" onClick={()=>{replaceState(replacementPreview.state,true);setReplacementPreview(undefined);setAuthMessage('已完成恢复，可使用“恢复上一步”撤销')}}>确认覆盖</button></div></>}</Modal>
+    <Modal open={Boolean(replacementPreview)} title="覆盖当前计划前预览" onClose={()=>setReplacementPreview(undefined)} wide mobileFullscreen>{replacementPreview&&<><p><strong>{replacementPreview.label}</strong></p><div className="proposal-summary-grid"><div><strong>{state.assignments.length} → {replacementPreview.state.assignments.length}</strong><span>任务</span></div><div><strong>{state.goals.length} → {replacementPreview.state.goals.length}</strong><span>目标</span></div><div><strong>{state.calendarConstraints.length} → {replacementPreview.state.calendarConstraints.length}</strong><span>日期约束</span></div><div><strong>{state.assignments.filter(item=>item.status==='done').length} → {replacementPreview.state.assignments.filter(item=>item.status==='done').length}</strong><span>已完成记录</span></div></div><div className="alert warning"><Sparkles size={18}/><div><strong>当前状态会先进入撤销历史</strong><span>恢复或导入后可立即使用“恢复上一步”；本机计划版本不会被普通云端恢复覆盖。</span></div></div><div className="modal-actions"><button className="secondary-button" onClick={()=>setReplacementPreview(undefined)}>取消</button><button className="primary-button" onClick={confirmReplacement}>确认覆盖</button></div></>}</Modal>
     <SettingsSection title="数据恢复中心" description="迁移、覆盖或发现损坏数据前自动保留原始副本。副本只在本机保存，可先下载再决定是否恢复。">
       {recoverySnapshots.length ? <div className="history-list recovery-list">{[...recoverySnapshots].reverse().map(snapshot=><div className="history-row" key={snapshot.id}><div><strong>{recoveryReason(snapshot.reason)}</strong><span>{new Date(snapshot.createdAt).toLocaleString()} · {snapshot.source} · schema v{snapshot.schemaVersion??'未知'}</span>{snapshot.issues?.length&&<small>{snapshot.issues.slice(0,2).join('；')}</small>}</div><div className="button-wrap"><button className="secondary-button" onClick={()=>openRecoverySnapshot(snapshot)}>检查并恢复</button><button className="text-button" onClick={()=>downloadBlob(snapshot.raw,`study-plan-recovery-${snapshot.createdAt.slice(0,10)}-${snapshot.id}.json`,'application/json')}>下载原始副本</button><button className="text-button danger-text" onClick={()=>{if(window.confirm('删除这个本机恢复副本？此操作不能撤销。'))void deleteRecoverySnapshot(namespace,snapshot.id).then(()=>listRecoverySnapshots(namespace)).then(setRecoverySnapshots)}}>删除</button></div></div>)}</div>:<p className="muted-text">目前没有迁移前或损坏数据副本。</p>}
     </SettingsSection>
@@ -2575,5 +2607,7 @@ function SettingsPage({ sessionUserId, sessionEmail, cloudMessage, onCloudUpload
 function SettingsSection({title,description,children}:{title:string;description:string;children:React.ReactNode}){return <section className="settings-section"><div><h2>{title}</h2><p>{description}</p></div><div>{children}</div></section>}
 function Toggle({checked,onChange,label}:{checked:boolean;onChange:(v:boolean)=>void;label:string}){return <label className="switch-row"><button type="button" role="switch" aria-checked={checked} aria-label={label} className={`switch ${checked?'on':''}`} onClick={()=>onChange(!checked)}><i/></button><span>{label}</span></label>}
 function EmptyState({title,text}:{title:string;text:string}){return <div className="empty-state"><CheckCircle2 size={30}/><h3>{title}</h3><p>{text}</p></div>}
-function downloadBlob(content:string,name:string,type:string){const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url)}
+function downloadBlob(content: string, name: string, type: string) {
+  void saveDocument(name, new Blob([content], { type }))
+}
 function csvEscape(v:string){return `"${v.replaceAll('"','""')}"`}

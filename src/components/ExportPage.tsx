@@ -1,3 +1,5 @@
+import { printDesktop } from '../platform/documents'
+import { desktop } from '../platform/desktop'
 import { useEffect, useMemo, useState } from 'react'
 import { BarChart3, CalendarDays, CheckCircle2, Clock3, Database, Download, FileImage, FileSpreadsheet, FileText, Printer, ShieldCheck } from 'lucide-react'
 import { useApp } from '../AppContext'
@@ -91,8 +93,8 @@ export function ExportPage({ onNavigate }: { onNavigate: (page: ExportPageId) =>
   useEffect(() => { window.localStorage.setItem('study-planner:export-task-columns', JSON.stringify(taskImageColumns)) }, [taskImageColumns])
 
   const runExport = (label: string, filename: string, content: string, mime: string) => {
-    downloadTextFile(filename, content, mime)
-    setNotice(`${label}已开始下载。文件只保存在你的设备上。`)
+    void downloadTextFile(filename, content, mime).then(saved =>
+      setNotice(!saved ? '' : desktop ? `${label}已保存。` : `${label}已开始下载。文件只保存在你的设备上。`))
   }
 
   const setPreset = (preset: RangePreset) => {
@@ -112,6 +114,7 @@ export function ExportPage({ onNavigate }: { onNavigate: (page: ExportPageId) =>
   }
 
   const openPrintWindow = (html: string, label: string) => {
+    if (desktop) return void printDesktop(html)
     const reportWindow = window.open('', '_blank')
     if (!reportWindow) {
       setNotice('浏览器阻止了打印窗口。请允许本站打开新窗口后重试。')
@@ -138,7 +141,7 @@ export function ExportPage({ onNavigate }: { onNavigate: (page: ExportPageId) =>
   const downloadCalendarImage = () => {
     setNotice('正在生成月历 PNG……')
     void downloadSvgAsPng(`${calendarFilenameBase}.png`, buildCalendarSvg(state, calendarMonth))
-      .then(() => setNotice('月历 PNG 已开始下载。文件只保存在你的设备上。'))
+      .then(saved => setNotice(!saved ? '' : desktop ? '月历 PNG 已保存。' : '月历 PNG 已开始下载。文件只保存在你的设备上。'))
       .catch(error => setNotice(error instanceof Error ? error.message : '月历图片生成失败，请稍后重试。'))
   }
 
@@ -154,7 +157,7 @@ export function ExportPage({ onNavigate }: { onNavigate: (page: ExportPageId) =>
     if (!valid) return
     setNotice('正在生成任务清单长图……')
     void downloadSvgAsPng(`${filenameBase}-tasks.png`, buildTaskTableSvg(state, range, taskImageColumns))
-      .then(() => setNotice('任务清单长图已开始下载。文件包含所选范围内的全部已排任务。'))
+      .then(saved => setNotice(!saved ? '' : desktop ? '任务清单长图已保存。' : '任务清单长图已开始下载。文件包含所选范围内的全部已排任务。'))
       .catch(error => setNotice(error instanceof Error ? error.message : '任务清单长图生成失败，请缩短日期范围后重试。'))
   }
 

@@ -1,0 +1,19 @@
+[package]
+name = "study-planner"
+version = "0.10.0-alpha.1"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+rfd = "0.17"
+tempfile = "3"
+percent-encoding = "2"
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]

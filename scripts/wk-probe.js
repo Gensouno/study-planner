@@ -1,0 +1,125 @@
+async ({next, event, edited, worker, restart}) => {
+  const report = [location.href, navigator.userAgent]
+  const finish = () => { document.title='WK-RESULT:'+report.join(' | ') }
+  window.saved=[]
+  window.printRequests=0
+  window.alert=message=>report.push('alert: '+message)
+  const $ = s => document.querySelector(s)
+  const pause = ms => new Promise(resolve=>setTimeout(resolve,ms))
+  const check = (ok,label)=>{ if(!ok) throw Error(label); report.push(label) }
+  const wait = async (fn,label) => {
+    for(let start=Date.now();Date.now()-start<6000;) {const result=await fn(); if(result) return result; await pause(60)}
+    throw Error('timeout: '+label)
+  }
+  const click = async (s,label=s) => {
+    document.title='WK-STEP:'+label
+    const el = await wait(()=>typeof s==='string'?$(s):s(),label)
+    el.click()
+    await pause(110)
+  }
+  const button = text => click(()=>[...document.querySelectorAll('button')].find(b=>b.textContent.trim()===text),text)
+  const nav = text=>click(()=>[...document.querySelectorAll('nav button')].find(b=>b.textContent.includes(text)),text)
+  const read = () => new Promise((resolve,reject)=>{
+    const req=indexedDB.open('study-planner-db')
+    req.onerror=()=>reject(req.error)
+    req.onsuccess=()=>{
+      const db=req.result
+      const r=db.transaction('app').objectStore('app').get('local-tables:v1')
+      r.onsuccess=()=>{db.close();resolve(r.result?.state)}
+      r.onerror=()=>reject(r.error)
+    }
+  })
+  try {
+    await wait(()=>$('nav'),'启动')
+    check(location.protocol==='tauri:' && !navigator.serviceWorker?.controller,'WK / local')
+    if(restart) {
+      const data=await read()
+      check(data.assignments[0].title===edited && data.timer.running && Date.now()>data.timer.startedAt,'restart timer + edit')
+      await click('.active-timer-return')
+      await button('暂停')
+      await wait(async()=>!(await read()).timer.running,'pause saved')
+      check((await read()).timer.accumulatedSeconds>0,'elapsed')
+    } else {
+      await nav('设置')
+      const input=await wait(()=>$('input[accept="application/json"]'),'file')
+      const upload = plan => {
+        const files=new DataTransfer()
+        files.items.add(new File([JSON.stringify(plan)],'fixture.json',{type:'application/json'}))
+        input.files=files.files
+        input.dispatchEvent(new Event('change',{bubbles:true}))
+      }
+      const prior=await read()
+      upload({...next,schemaVersion:999})
+      await wait(()=>report.some(s=>s.includes('不支持该备份版本')),'reject future schema')
+      check((await read())?.dataRevision===prior?.dataRevision,'invalid input unchanged')
+      upload(next)
+      await button('确认覆盖')
+      const data=await wait(async()=>{const d=await read();return d?.assignments[0]?.title==='合成练习'&&d},'save')
+      check(data.planVersions[0].id===next.planVersions[0].id && data.conflictBackups.length===1,'JSON + history')
+      upload(next)
+      await button('确认覆盖')
+      await wait(async()=>(await read()).dataRevision>data.dataRevision,'repeat')
+      check((await read()).assignments.length===1,'repeat no duplicates')
+      upload({...next,assignments:[{...next.assignments[0],title:'临时内容'}]})
+      await button('确认覆盖')
+      await wait(async()=>(await read()).assignments[0].title==='临时内容','replace')
+      await button('恢复上一步')
+      await wait(async()=>(await read()).assignments[0].title==='合成练习','rollback')
+      await button('查看恢复差异')
+      await wait(()=>document.body.innerText.includes('恢复计划版本前预览'),'version diff')
+      await click('[role=dialog] .icon-button')
+      await button('导出 JSON')
+      await wait(()=>window.saved.includes('json'),'json output')
+      await nav('导出')
+      for (const [name,ext] of [['统计 CSV','csv'],['下载 ICS','ics'],['HTML','html'],['月历 PNG','png']]) {
+        await button(name)
+        await wait(()=>window.saved.includes(ext),name)
+      }
+      await button('月历 PDF')
+      await wait(()=>window.printRequests===1,'print IPC')
+      check($('#desktop-report').shadowRoot.textContent.includes('合成练习'),'JSON CSV ICS HTML PNG + print DOM/IPC')
+      await nav('月历')
+      await wait(()=>$('.calendar-cell'),'月历')
+      await button('周')
+      check(document.querySelectorAll('.calendar-week-day').length===7,'month/week')
+      await nav('目标')
+      await wait(()=>document.body.innerText.includes('合成目标'),'目标')
+      await nav('统计')
+      await click('.stats-overview-more summary')
+      await wait(()=>document.body.innerText.includes('学习热力图'),'heatmap')
+      await nav('今日')
+      await button('添加任务')
+      await click('.add-task-mode-card')
+      await click('.add-task-kind-card')
+      const draft=await wait(()=>$('[placeholder="例如：今晚看完第三章"]'),'input')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(draft,'新录入练习')
+      draft.dispatchEvent(new Event('input',{bubbles:true}))
+      await pause(100)
+      await button('保存到录入')
+      await wait(async()=>JSON.stringify((await read()).intakeBatches).includes('新录入练习'),'intake')
+      await nav('今日')
+      await click('.task-settings-action')
+      const field=await wait(()=>$('#today-task-form input[name=title]'),'edit')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(field,edited)
+      field.dispatchEvent(new Event('input',{bubbles:true}))
+      await button('保存修改')
+      await wait(async()=>(await read()).assignments[0].title===edited,'edited')
+      document.title='WK-STEP:worker'
+      const answer=await new Promise((resolve,reject)=>{
+        const w=new Worker('/assets/'+worker,{type:'module'})
+        w.onmessage=e=>{w.terminate();resolve(e.data)}
+        w.onerror=e=>reject(Error('worker: '+e.message))
+        w.postMessage({preparedState:data,baseline:data,event})
+      })
+      check(answer.ok && Array.isArray(answer.proposals),'worker')
+      await button('开始计时')
+      await wait(async()=>(await read()).timer.running,'timer started')
+      await pause(1150)
+    }
+    report.push('PASS')
+    finish()
+  } catch(e) {
+    report.push(String(e), String(window.saved), document.body.innerText.slice(-210))
+    finish()
+  }
+}

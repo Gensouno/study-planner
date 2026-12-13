@@ -1,3 +1,4 @@
+import { normalizeReplacement } from './platform/backup'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { localTables, useLocalPlanApi } from './lib/use-local-plan-api'
 import { parseLocalPlanBatch, prepareLocalPlanBatch } from './lib/local-plan-batch'
@@ -299,7 +300,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     applyTransition(previous => {
       if (namespaceRef.current === TUTORIAL_NAMESPACE && !tutorialAllowsCommit(readTutorialSession())) return previous
       if (pushHistory) history.current = [...history.current.slice(-29), previous]
-      const next = normalizeState(nextInput)
+      const next = normalizeReplacement(nextInput)
       next.dataRevision = Math.max(previous.dataRevision ?? 1, next.dataRevision ?? 1) + 1
       next.updatedAt = nowISO()
       if (namespaceRef.current === 'guest') next.guestModified = true

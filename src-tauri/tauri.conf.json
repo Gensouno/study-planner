@@ -1,0 +1,23 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "学习计划",
+  "identifier": "io.github.gensouno.studyplanner",
+  "build": {
+    "beforeBuildCommand": "npm run build:desktop",
+    "beforeDevCommand": "npm run dev:desktop",
+    "devUrl": "http://127.0.0.1:1420",
+    "frontendDist": "../dist-desktop"
+  },
+  "app": {
+    "windows": [{"label":"main","create":false,"title":"学习计划","width":1200,"height":780,"minWidth":960,"minHeight":600,"dragDropEnabled":false}],
+    "security": {
+      "csp":"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ipc: http://ipc.localhost; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets":["app","dmg"],
+    "icon":["icons/icon.icns","icons/icon.png"],
+    "macOS":{"minimumSystemVersion":"13.0"}
+  }
+}
