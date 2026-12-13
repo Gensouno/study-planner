@@ -9,7 +9,7 @@
     "build:desktop": "tsc -p tsconfig.app.json && vite build --config vite.config.ts --mode desktop",
     "desktop:dev": "tauri dev --config src-tauri/dev.json",
     "test:wk": "npm run build:desktop && cargo build --manifest-path src-tauri/Cargo.toml --release --features custom-protocol --example wk && node scripts/test-wk.mjs",
-    "desktop:build": "tauri build --bundles app,dmg",
+    "desktop:build": "tauri build --ci --no-sign --bundles app,dmg",
     "build:offline": "vite build --mode local-offline",
     "local": "vite --mode local-api --host 127.0.0.1 --port 5186 --strictPort",
     "plan": "node scripts/plan.mjs",
