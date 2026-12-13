@@ -16,3 +16,10 @@ coverage/
 study-plan-*.json
 # local cleanup archive
 archive/
+dist-desktop/
+src-tauri/target/
+src-tauri/gen/
+*.dmg
+*.app/
+*.p12
+*.pem

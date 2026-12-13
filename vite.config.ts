@@ -6,11 +6,12 @@ import { localOfflineFallback } from './scripts/local-offline.mjs'
 
 export default defineConfig(({ mode }) => ({
   ...(mode === 'local-offline' ? { base: '/_planner_offline/' } : {}),
+  ...(mode === 'desktop' ? { envPrefix: 'STUDY_DESKTOP_PUBLIC_', clearScreen: false } : {}),
   plugins: [
     ...(mode === 'local-api' ? [localPlanApi(), localOfflineFallback()] : []),
     react(),
     VitePWA({
-      disable: mode === 'local-offline',
+      disable: mode === 'local-offline' || mode === 'desktop',
       registerType: 'prompt',
       includeAssets: ['favicon.svg', 'pwa-192x192.png', 'pwa-512x512.png'],
       manifest: {
@@ -38,6 +39,7 @@ export default defineConfig(({ mode }) => ({
   ],
   build: {
     ...(mode === 'local-offline' ? { outDir: 'dist-local-offline' } : {}),
+    ...(mode === 'desktop' ? { outDir: 'dist-desktop', target: 'safari16' } : {}),
     rollupOptions: {
       output: {
         manualChunks(id) {

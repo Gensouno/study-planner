@@ -373,6 +373,7 @@ function baseEventBody(eventType: AnalyticsEventType, options?: EventOptions): R
 }
 
 export function recordAnalyticsEvent(eventType: AnalyticsEventType, options?: EventOptions): Promise<void> {
+  if (import.meta.env.MODE === 'desktop') return Promise.resolve()
   enqueueVisit(baseEventBody(eventType, options))
   return flushVisitLogOutbox()
 }

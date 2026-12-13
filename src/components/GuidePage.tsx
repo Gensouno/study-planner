@@ -40,10 +40,10 @@ export function GuidePage({ onNavigate, onStartTutorial }: { onNavigate: (page: 
     </section>
 
     <nav className="guide-chapters" aria-label="教程章节">
-      {chapters.map(chapter => <a key={chapter.id} href={`#${chapter.id}`}>{chapter.label}</a>)}
+      {chapters.filter(item => import.meta.env.MODE !== 'desktop' || item.id !== 'install-app').map(chapter => <a key={chapter.id} href={`#${chapter.id}`}>{chapter.label}</a>)}
     </nav>
 
-    <PwaInstallGuideSection />
+    {import.meta.env.MODE !== 'desktop' && <PwaInstallGuideSection />}
 
     <section className="guide-section" id="first-plan">
       <GuideHeading eyebrow="从空白开始" title="建立第一份计划" text="收集阶段只保存和校验，不会因为每新增一项就重算整份计划。任务收齐后，再统一预览排期结果。" />

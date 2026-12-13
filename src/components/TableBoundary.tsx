@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useApp } from '../AppContext'
 import { tableHistory, type TableHistory } from '../lib/use-local-plan-api'
+import { desktop } from '../platform/desktop'
 import { Modal } from './Modal'
 
 function WaitingForWindow() {
@@ -48,12 +49,12 @@ export function TableBoundary({ children }: { children: ReactNode }) {
     void tables.sync('restore', item.id)
   }
   return <main className="fatal-error-page"><section role="alert">
-    <h2>{tables.mode === 'conflict' ? '表格有其他修改，已暂停写入' : '本地表格未连接'}</h2>
+    <h2>{tables.mode === 'conflict' ? '表格有其他修改，已暂停写入' : desktop ? '无法读写本机计划' : '本地表格未连接'}</h2>
     <p>{tables.message}</p>
     <div className="button-wrap">
       {ready && <button className="secondary-button" onClick={download}>下载本机副本</button>}
       {tables.dirty && <button className="secondary-button" onClick={() => void tables.sync()}>重试保存</button>}
-      {!tables.dirty && tables.mode === 'error' && <button className="secondary-button" onClick={() => void tableHistory().then(setHistory).catch(e => window.alert(String(e)))}>历史备份</button>}
+      {!desktop && !tables.dirty && tables.mode === 'error' && <button className="secondary-button" onClick={() => void tableHistory().then(setHistory).catch(e => window.alert(String(e)))}>历史备份</button>}
       <button className="primary-button" onClick={reload}>{tables.mode === 'offline' ? '重新连接' : '重新读取表格'}</button>
     </div>
     <Modal open={!!history} title="恢复完整计划" onClose={() => setHistory(undefined)}>

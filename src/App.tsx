@@ -1331,7 +1331,7 @@ export default function App() {
           <button onClick={() => void initializeAccount('blank')}><strong>直接从空白开始</strong><span>创建新的账号计划；游客数据仍独立保留在本机。</span></button>
         </div>
       </Modal>
-      <PwaUpdatePrompt />
+      {import.meta.env.MODE !== 'desktop' && <PwaUpdatePrompt />}
       {tutorialBlockedNotice && <div className="tutorial-blocked-notice" role="status">{tutorialBlockedNotice}</div>}
       {!localTables && <Analytics />}
     </div>
