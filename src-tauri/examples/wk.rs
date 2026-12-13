@@ -45,6 +45,7 @@ fn main() {
     context.config_mut().app.windows[0].profile_identifier = Some(*b"study-smoke-0001");
     let script = std::io::read_to_string(std::io::stdin()).unwrap();
     tauri::Builder::default()
+        .on_window_event(shell::on_window_event)
         .invoke_handler(tauri::generate_handler![save_document, print_report])
         .setup(move |app| {
             shell::window(app)?
@@ -75,6 +76,7 @@ fn main() {
             });
             Ok(())
         })
-        .run(context)
-        .unwrap();
+        .build(context)
+        .unwrap()
+        .run(shell::on_run_event);
 }

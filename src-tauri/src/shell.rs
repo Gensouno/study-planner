@@ -1,4 +1,4 @@
-use tauri::{webview::NewWindowResponse, Url, WebviewWindowBuilder};
+use tauri::{webview::NewWindowResponse, Manager, Url, WebviewWindowBuilder};
 
 fn local(url: &Url) -> bool {
     (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
@@ -18,6 +18,31 @@ pub fn window(app: &tauri::App) -> tauri::Result<WebviewWindowBuilder<'_, tauri:
                 NewWindowResponse::Deny
             }),
     )
+}
+
+pub fn show_main_window(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
+pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
+    if cfg!(target_os = "macos") && window.label() == "main" {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            if window.hide().is_ok() {
+                api.prevent_close();
+            }
+        }
+    }
+}
+
+pub fn on_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
+    #[cfg(target_os = "macos")]
+    if let tauri::RunEvent::Reopen { .. } = event {
+        show_main_window(app);
+    }
 }
 
 #[cfg(test)]
