@@ -32,7 +32,33 @@ async ({next, event, edited, worker, restart}) => {
   try {
     await wait(()=>$('nav'),'启动')
     check(location.protocol==='tauri:' && !navigator.serviceWorker?.controller,'WK / local')
-    check(!$('.sidebar a[href*="github.com"]') && $('.sidebar .collapse-button'), 'sidebar navigation')
+    const sidebar = $('#planner-sidebar')
+    check(!$('.sidebar a[href*="github.com"]') &&
+      $('.sidebar-bottom [aria-label="设置"]') && !$('.sidebar > nav [aria-label="设置"]'), 'sidebar navigation')
+    const toggle = $('.mac-sidebar-toggle')
+    const resize = () => $('[role="separator"][aria-controls="planner-sidebar"]')
+    const resizeKey = key => resize().dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true}))
+    if (restart) {
+      check(sidebar.hidden && toggle.getAttribute('aria-expanded') === 'false', 'sidebar collapse persisted')
+      await click('.mac-sidebar-toggle')
+      check(resize().getAttribute('aria-valuenow') === '328', 'sidebar width persisted')
+      resize().dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))
+      check(await wait(() => resize().getAttribute('aria-valuenow') === '244', 'width reset'), 'width reset')
+    } else {
+      if (sidebar.hidden) await click('.mac-sidebar-toggle')
+      const expanded = $('.main-area').getBoundingClientRect().width
+      await click('.mac-sidebar-toggle')
+      check(sidebar.hidden && sidebar.getBoundingClientRect().width === 0 &&
+        $('.main-area').getBoundingClientRect().width > expanded &&
+        Math.abs($('.main-area').getBoundingClientRect().left) < 1 &&
+        toggle.getAttribute('aria-expanded') === 'false', 'sidebar collapses to zero')
+      await click('.mac-sidebar-toggle')
+      resizeKey('Home')
+      await wait(() => resize().getAttribute('aria-valuenow') === '184', 'resize min')
+      resizeKey('End')
+      await wait(() => resize().getAttribute('aria-valuenow') === '328', 'resize max')
+      check(sidebar.offsetWidth === 328, 'sidebar resizes in layout')
+    }
     // Keep preferences across a real WebKit process restart, then reset.
     if (restart) {
       check(document.documentElement.style.fontFamily.includes('Songti') &&
@@ -142,6 +168,8 @@ async ({next, event, edited, worker, restart}) => {
         w.postMessage({preparedState:data,baseline:data,event})
       })
       check(answer.ok && Array.isArray(answer.proposals),'worker')
+      await click('.mac-sidebar-toggle')
+      check(sidebar.hidden, 'collapse before timer')
       await button('开始计时')
       await wait(async()=>(await read()).timer.running,'timer started')
       await pause(1150)

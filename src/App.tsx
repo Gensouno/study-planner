@@ -1,3 +1,4 @@
+import { MacDragStrip, MacSidebarToggle, MacSidebarResize, useMacSidebar } from './components/MacSidebar'
 import { DisplaySettings } from './components/DisplaySettings'
 import { validateBackup, normalizeReplacement } from './platform/backup'
 import { printDesktop, saveDocument } from './platform/documents'
@@ -114,6 +115,7 @@ export default function App() {
   const [reviewDate, setReviewDate] = useState<string>()
   const [proposalSession, setProposalSession] = useState<{ baseline: AppState; prepared: AppState; event: PlanChangeEvent; policy: PlanAdjustmentPolicy; proposals: SchedulingProposal[]; expansionLevel: number; calculationRevision: number; acceptedExceptions?: ConstraintException[]; decisionSummary?: string; moreExhausted?: boolean }>()
   const [proposalGeneration, setProposalGeneration] = useState<{ baseline: AppState; prepared: AppState; event: PlanChangeEvent; policy: PlanAdjustmentPolicy; seedProposals: SchedulingProposal[]; worker?: Worker; error?: string }>()
+  const macSidebar = useMacSidebar()
   const [mobileNav, setMobileNav] = useState(false)
   const [adjustmentOpen, setAdjustmentOpen] = useState(false)
   const [adjustmentDate, setAdjustmentDate] = useState<string>()
@@ -1119,33 +1121,44 @@ export default function App() {
 
   if (page === 'timer') return (
     <Suspense fallback={<div className="loading-screen"><div className="spinner"/><p>正在载入专注计时……</p></div>}>
+      {desktop && <MacDragStrip/>}
       <FocusTimerPage onExit={() => navigate('today')}/>
     </Suspense>
   )
 
+  const macCollapsed = desktop && macSidebar.collapsed && !tutorialRestricted
+  const navButton = (item: (typeof navItems)[number]) => {
+    const Icon = item.icon
+    const intakeLabel = item.id === 'intake' && pendingIntakeCount ? `${item.label}，${pendingIntakeCount} 项待安排内容` : item.label
+    const tutorialDisabled = Boolean(tutorialSession && !tutorialAllowsPage(tutorialSession.step, item.id))
+    return <button key={item.id} aria-label={intakeLabel} aria-disabled={tutorialDisabled || undefined} title={tutorialDisabled ? '教程中先完成当前步骤' : !desktop && state.settings.sidebarCollapsed ? intakeLabel : undefined} className={`${page === item.id ? 'nav-active' : ''} ${tutorialDisabled ? 'tutorial-disabled-control' : ''}`.trim()} aria-current={page === item.id ? 'page' : undefined} onClick={() => navigate(item.id)}><Icon size={19}/><span>{item.label}</span>{item.id === 'intake' && pendingIntakeCount > 0 && <em className="intake-nav-badge">{pendingIntakeCount > 99 ? '99+' : pendingIntakeCount}</em>}</button>
+  }
+
   return (
-    <div className={`app-shell ${state.settings.sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
-      <aside className={`sidebar ${mobileNav ? 'sidebar-mobile-open' : ''}`}>
+    <div className={`app-shell ${desktop ? `mac-shell ${macCollapsed ? 'mac-sidebar-hidden' : ''}` : state.settings.sidebarCollapsed ? 'sidebar-collapsed' : ''}`}
+      style={desktop ? macSidebar.style : undefined}>
+      {desktop && <MacSidebarToggle collapsed={macCollapsed} restricted={tutorialRestricted}
+        onToggle={() => tutorialRestricted ? tutorialNotice('教程中暂时保持当前布局') : macSidebar.toggle()}/>}
+      <aside id="planner-sidebar" hidden={macCollapsed} className={`sidebar ${mobileNav ? 'sidebar-mobile-open' : ''}`}>
+        {desktop && <div className="mac-sidebar-head" data-tauri-drag-region aria-hidden="true"/>}
         <div className="brand"><div className="brand-mark"><CheckCircle2 size={22}/></div><div><strong>学习计划</strong><small>{state.settings.planName}</small></div></div>
-        <nav>
-          {navItems.map(item => {
-            const Icon = item.icon
-            const intakeLabel = item.id === 'intake' && pendingIntakeCount ? `${item.label}，${pendingIntakeCount} 项待安排内容` : item.label
-            const tutorialDisabled = Boolean(tutorialSession && !tutorialAllowsPage(tutorialSession.step, item.id))
-            return <button key={item.id} aria-label={intakeLabel} aria-disabled={tutorialDisabled || undefined} title={tutorialDisabled ? '教程中先完成当前步骤' : state.settings.sidebarCollapsed ? intakeLabel : undefined} className={`${page === item.id ? 'nav-active' : ''} ${tutorialDisabled ? 'tutorial-disabled-control' : ''}`.trim()} onClick={() => navigate(item.id)}><Icon size={19}/><span>{item.label}</span>{item.id === 'intake' && pendingIntakeCount > 0 && <em className="intake-nav-badge">{pendingIntakeCount > 99 ? '99+' : pendingIntakeCount}</em>}</button>
-          })}
+        <nav aria-label="主导航">
+          {(desktop ? navItems.filter(item => item.id !== 'settings') : navItems).map(navButton)}
         </nav>
         <div className="sidebar-bottom">
           <div className={`sync-status ${sessionUser && !tutorialActive ? 'online' : ''} ${syncStatus === 'error' && !tutorialActive ? 'sync-error' : ''}`}>{tutorialActive || !sessionUser ? <CloudOff size={16}/> : <Cloud size={16}/>}<span>{tutorialActive ? '交互教程 · 独立本地空间' : !sessionUser ? '游客 · 仅本地保存' : syncStatus === 'restoring' ? '正在从云端恢复' : syncStatus === 'queued' ? '已保存到本机 · 等待云同步' : syncStatus === 'saving' ? '正在同步到云端' : syncStatus === 'error' ? '云同步失败' : cloudReady ? '已自动保存到云端' : '等待初始化个人计划'}</span></div>
-          <button className={`collapse-button ${tutorialRestricted ? 'tutorial-disabled-control' : ''}`} aria-disabled={tutorialRestricted || undefined} title={tutorialRestricted ? '教程中保持当前布局' : state.settings.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-label={state.settings.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'} onClick={() => tutorialRestricted ? tutorialNotice('教程中暂时保持当前布局') : updateSettings({ sidebarCollapsed: !state.settings.sidebarCollapsed })}><ChevronLeft size={18}/><span>{state.settings.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}</span></button>
+          {!desktop && <button className={`collapse-button ${tutorialRestricted ? 'tutorial-disabled-control' : ''}`} aria-disabled={tutorialRestricted || undefined} title={tutorialRestricted ? '教程中保持当前布局' : state.settings.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-label={state.settings.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'} onClick={() => tutorialRestricted ? tutorialNotice('教程中暂时保持当前布局') : updateSettings({ sidebarCollapsed: !state.settings.sidebarCollapsed })}><ChevronLeft size={18}/><span>{state.settings.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}</span></button>}
           <small className="sidebar-version">v{APP_VERSION}</small>
+          {desktop && <nav aria-label="偏好设置">{navButton(navItems[navItems.length - 1])}</nav>}
         </div>
+        {desktop && !macCollapsed && !tutorialRestricted && <MacSidebarResize width={macSidebar.width} onResize={macSidebar.resize}/>}
       </aside>
       {mobileNav && <button className="mobile-overlay" onClick={() => setMobileNav(false)} aria-label="关闭菜单"/>}
       <main ref={mainAreaRef} className="main-area">
         <header className="topbar">
-          <button className="icon-button mobile-menu" aria-label="打开菜单" onClick={() => setMobileNav(true)}><Menu size={21}/></button>
+          {!desktop && <button className="icon-button mobile-menu" aria-label="打开菜单" onClick={() => setMobileNav(true)}><Menu size={21}/></button>}
           <div className="page-heading"><h1>{navItems.find(n => n.id === page)?.label}</h1><span>{tutorialActive ? format(parseISO(effectiveToday), 'yyyy年M月d日') : format(new Date(), 'yyyy年M月d日')}</span></div>
+          {desktop && <div className="mac-toolbar-drag" data-tauri-drag-region aria-hidden="true"/>}
           <div className="topbar-actions"><ActiveTimerReturnButton onOpen={() => tutorialRestricted ? tutorialNotice('教程中先完成当前步骤，再进入专注计时') : navigate('timer')}/><button data-tutorial-target={tutorialRestricted && (tutorialStepValue === 'repair-entry' || tutorialStepValue === 'future-entry') ? 'replan-center' : undefined} aria-disabled={tutorialRestricted && tutorialStepValue !== 'repair-entry' && tutorialStepValue !== 'future-entry' ? true : undefined} className={`secondary-button ${tutorialRestricted && tutorialStepValue !== 'repair-entry' && tutorialStepValue !== 'future-entry' ? 'tutorial-disabled-control' : ''}`} aria-label={currentIssueCount ? `计划有 ${currentIssueCount} 个问题，打开处理` : '打开计划变化入口'} onClick={() => openAdjustment()}><RefreshCw size={16}/><span>{tutorialActive && tutorialStepValue === 'repair-entry' ? `${currentIssueCount} 个计划问题` : currentIssueCount ? `${currentIssueCount} 个问题需处理` : '计划有变化'}</span></button>{tutorialActive && tutorialStepValue === 'free' && <button className="secondary-button" onClick={() => void exitTutorial(false)}>返回我的计划</button>}</div>
         </header>
         {tutorialActive && tutorialCoachConfig && tutorialStepValue && <TutorialCoachmark step={tutorialStepValue} config={tutorialCoachConfig} onRestart={() => { void restartTutorial() }} onExit={() => { void exitTutorial(false) }}/>}

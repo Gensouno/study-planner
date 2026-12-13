@@ -2554,3 +2554,112 @@ body{
   border-radius: 12px;
 }
 .display-sample .text-button { display: inline-flex; align-items: center; gap: 5px; }
+
+/* The native traffic lights don't scale with the web content. */
+.mac-shell {
+  --mac-native-inset: calc(91px / var(--ui-zoom, 1));
+  --mac-toolbar-height: calc(54px / var(--ui-zoom, 1));
+  --mac-sidebar-surface: #e9edf4;
+  display: grid;
+  grid-template-columns: var(--mac-sidebar-width) minmax(0, 1fr);
+}
+.mac-shell.mac-sidebar-hidden { grid-template-columns: minmax(0, 1fr); }
+.mac-shell .main-area { grid-column: 2; }
+.mac-sidebar-hidden .main-area { grid-column: 1; }
+.mac-shell .sidebar[hidden] { display: none; }
+.mac-shell .sidebar {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: var(--mac-sidebar-width);
+  transform: none;
+  padding: 0 12px 12px;
+  background: var(--mac-sidebar-surface);
+  border-right: 1px solid var(--line);
+  box-shadow: none;
+  backdrop-filter: none;
+}
+[data-theme="dark"] .mac-shell { --mac-sidebar-surface: #131d2c; }
+.mac-sidebar-head { flex: 0 0 var(--mac-toolbar-height); }
+.mac-shell .brand { flex: none; padding: 7px 9px 18px; }
+.mac-shell .brand > div:last-child { min-width: 0; }
+.mac-shell .brand small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mac-shell .brand-mark { flex: none; width: 33px; height: 33px; border-radius: 10px; }
+.mac-shell .brand-mark svg { width: 19px; height: 19px; }
+.mac-shell .sidebar > nav { min-height: 0; overflow: auto; }
+.mac-shell .sidebar-bottom {
+  flex: none;
+  gap: 5px;
+  padding-top: 12px;
+}
+.mac-shell .sidebar nav button {
+  min-height: 34px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  color: var(--text);
+  background: transparent;
+  box-shadow: none;
+  white-space: nowrap;
+}
+.mac-shell .sidebar nav button:hover { background: rgba(104, 125, 153, .12); }
+.mac-shell .sidebar nav button.nav-active { background: rgba(104, 125, 153, .18); font-weight: 650; }
+.mac-shell .sidebar-version { text-align: left; padding: 0 9px; }
+.mac-shell .sync-status { min-height: 0; padding: 4px 9px; }
+.mac-sidebar-toggle {
+  position: fixed;
+  z-index: 31;
+  top: calc(12px / var(--ui-zoom, 1));
+  left: calc(var(--mac-sidebar-width) - (44px / var(--ui-zoom, 1)));
+  display: grid;
+  place-items: center;
+  width: calc(32px / var(--ui-zoom, 1));
+  height: calc(32px / var(--ui-zoom, 1));
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  color: var(--muted);
+  background: transparent;
+}
+.mac-sidebar-toggle:hover { color: var(--text); background: rgba(104, 125, 153, .14); }
+.mac-sidebar-hidden .mac-sidebar-toggle { left: var(--mac-native-inset); }
+.mac-sidebar-resize {
+  position: absolute;
+  z-index: 1;
+  inset: var(--mac-toolbar-height) -5px 0 auto;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.mac-sidebar-resize::after {
+  position: absolute;
+  inset: 0 auto 0 4px;
+  width: 2px;
+  content: '';
+  background: transparent;
+}
+.mac-sidebar-resize:hover::after,
+.mac-sidebar-resize:focus-visible::after,
+.mac-shell[data-sidebar-resizing] .mac-sidebar-resize::after { background: var(--primary); }
+.mac-shell[data-sidebar-resizing] { cursor: col-resize; user-select: none; }
+.mac-shell .topbar {
+  height: var(--mac-toolbar-height);
+  min-height: 0;
+  padding: 0 21px;
+  gap: 10px;
+  background: var(--bg);
+  border: 0;
+  backdrop-filter: none;
+}
+.mac-sidebar-hidden .topbar { padding-left: calc(135px / var(--ui-zoom, 1)); }
+.mac-toolbar-drag { flex: 1 1 auto; align-self: stretch; min-width: 12px; }
+.mac-utility-drag {
+  position: fixed;
+  inset: 0 0 auto;
+  height: calc(48px / var(--ui-zoom, 1));
+  z-index: 25;
+}
+.mac-window .focus-exit-button { top: calc(54px / var(--ui-zoom, 1)); }
+@media print {
+  .mac-shell, .mac-shell.mac-sidebar-hidden { display: block; }
+  .mac-sidebar-toggle, .mac-utility-drag { display: none; }
+}

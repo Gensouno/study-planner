@@ -7,3 +7,4 @@
 - 数据库 study-planner-db v1，app 对象仓库，桌面游客键 local-tables:v1，业务 schema 11。Web 游客及 user:<id>、教程数据按 namespace 拆为 state/history/backups/versions，安全副本为 recovery:<namespace>。同名 IndexedDB 在 Chrome 和 WKWebView 中不是同一存储。存储由 WebKit 管理，勿手工操作其目录。
 - Web 保留密码认证和可选 Supabase 同步，portableState 排除 replanHistory、conflictBackups、planVersions。桌面构建隔离 VITE_* 配置，未绑定云服务；没有授权的真实账号、反馈附件后端或生产回调配置。桌面不上传游客计划，不把 Web 相对路径指向新服务器。
 - `src/platform/documents.ts` 是文件和打印边界。仅本地 main 窗口具有 save_document、print_report；限定后缀、原生保存面板选择位置、同目录临时文件再原子替换。打印报告使用隔离的打印 DOM 和系统打印面板。无通用文件系统、shell、HTTP 插件授权。限制导航、脚本、网络及新窗口；仅固定上游链接可由系统浏览器打开。测试宿主独立于产品，固定合成 profile，禁止用不可信脚本作为其输入。
+- macOS 一体式侧栏使用 Tauri Overlay 标题栏与 AppKit 原生红黄绿按钮。仅主窗口的指定空白区域用于拖窗和双击缩放，不增设其他系统权限。宽度及显隐保存在设备本地，不进入学习数据。Web/PWA 不采用此窗体布局。
