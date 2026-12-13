@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { setNowProvider } from '../src/lib/date'
 import { buildBlankState, createAssignmentsForGroup } from '../src/lib/seed'
 import { currentConflictsScope } from '../src/components/AdjustmentIntentDialog'
 import type { AppState, TaskGroup } from '../src/types'
@@ -24,6 +25,8 @@ function withTasks(): AppState {
 }
 
 describe('currentConflictsScope（修复当前计划问题必须纳入未安排任务）', () => {
+  // The fixture spans August 2026. Keep its future dates in the future.
+  beforeEach(() => setNowProvider(() => new Date(2026, 7, 20, 12)))
   it('包含逾期任务与全部未安排任务，且每次都返回稳定集合', () => {
     const state = withTasks()
     const scope = currentConflictsScope(state)

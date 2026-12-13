@@ -23,13 +23,14 @@ import {
   writeTutorialSession, type TutorialSession, type TutorialStep,
 } from './lib/tutorial'
 import { Modal } from './components/Modal'
-import { Drawer } from './components/Drawer'
+import { Backdrop } from './components/Backdrop'
 import { TaskCard, nativeTaskDragAvailable } from './components/TaskCard'
 import { AdjustmentIntentDialog } from './components/AdjustmentIntentDialog'
 import { BulkMoveCenterDialog } from './components/BulkMoveCenterDialog'
 import { GoalDeadlineDialog } from './components/GoalDeadlineDialog'
 import { TaskGroupDialog } from './components/TaskGroupDialog'
 import { SingleTaskDialog } from './components/SingleTaskDialog'
+import { TodayTaskSettings } from './components/TodayTaskSettings'
 import { AddTaskDialog, type TaskCreationKind, type TaskCreationMode } from './components/AddTaskDialog'
 import { AssignmentGroupChangeDialog } from './components/AssignmentGroupChangeDialog'
 import { ProposalDialog } from './components/ProposalDialog'
@@ -46,6 +47,8 @@ import { buildCalendarPrintHtml, buildCalendarSvg, downloadSvgAsPng, safeExportN
 import { Analytics } from '@vercel/analytics/react'
 import { SCHEMA_VERSION } from './types'
 import { validateStateInput } from './lib/state-schema'
+import { localTables } from './lib/use-local-plan-api'
+import { isVisibleGroup, taskCategory } from './lib/task-display'
 import { getTimerElapsedSeconds } from './lib/timer'
 import { APP_VERSION, GITHUB_REPO_URL } from './lib/constants'
 import './styles.css'
@@ -899,13 +902,17 @@ export default function App() {
       setProposalSession({ baseline, prepared, event, policy, proposals, expansionLevel: 0, calculationRevision: 0, moreExhausted: true })
       return
     }
-    const directPreview = previewPreparedChange(baseline, prepared, event, policy.directPreviewLabel)
+    // Keep the original proposal dialog, but preview the requested table
+    // changes as-is. Only a deliberate plan adjustment asks for alternatives.
+    const exact = localTables && namespace === 'guest' && !options?.forceAlternatives
+      && !['future-replanning', 'load-preference-change'].includes(event.type)
+    const directPreview = previewPreparedChange(baseline, prepared, event, policy.directPreviewLabel, [], exact)
     const explicitLocalOperation = event.metadata?.explicitLocalOperation === true || event.metadata?.operationScope === 'requested-change-only'
     const useDirectFirst = policy.mode === 'validate-and-commit' || policy.mode === 'optional-optimization'
 
     // 明确的局部操作永远先展示“只执行用户操作”的精确预览。
     // 即使它产生了需要决定的新问题，也不自动启动全局搜索；用户可以处理这些问题，或主动获取更大范围方案。
-    if (explicitLocalOperation && !options?.forceAlternatives) {
+    if (exact || (explicitLocalOperation && !options?.forceAlternatives)) {
       setProposalSession({ baseline, prepared, event, policy, proposals: [directPreview], expansionLevel: 0, calculationRevision: 0 })
       return
     }
@@ -990,7 +997,7 @@ export default function App() {
     }
     const baseline = stateRef.current
     const policy = adjustmentPolicyForEvent(event)
-    const directPreview = previewPreparedChange(baseline, prepared, event, policy.directPreviewLabel)
+    const directPreview = previewPreparedChange(baseline, prepared, event, policy.directPreviewLabel, [], localTables && namespace === 'guest')
     if (!directPreview.infeasible) {
       applyPreparedWithoutScheduling(prepared, event, `完成复盘并按当前方案顺延 ${directPreview.movements.length} 项`)
       setActionNotice(`已完成复盘并顺延 ${directPreview.movements.length} 项任务`)
@@ -1141,7 +1148,7 @@ export default function App() {
         </header>
         {tutorialActive && tutorialCoachConfig && tutorialStepValue && <TutorialCoachmark step={tutorialStepValue} config={tutorialCoachConfig} onRestart={() => { void restartTutorial() }} onExit={() => { void exitTutorial(false) }}/>}
         <div className="page-content">
-          {page === 'today' && <TodayPage onNavigate={navigate} onPrepared={openPrepared} onAddTask={date => openAddTask(date, 'prefer-date')} onReview={openReview} todayOverride={tutorialSession?.anchorDate} tutorialMode={tutorialRestricted} tutorialStep={tutorialStepValue} tutorialTargetId={tutorialStepValue === 'execute-partial' ? TUTORIAL_PARTIAL_ASSIGNMENT_ID : TUTORIAL_EXECUTE_ASSIGNMENT_ID} onTutorialTaskRecorded={mode => { if (mode === 'complete') advanceTutorialStable('execute-complete', 'execute-partial'); else advanceTutorialStable('execute-partial', 'review-entry') }} onTutorialBlocked={tutorialNotice}/>}
+          {page === 'today' && <TodayPage onTaskSaved={setActionNotice} onNavigate={navigate} onPrepared={openPrepared} onAddTask={date => openAddTask(date, 'prefer-date')} onReview={openReview} todayOverride={tutorialSession?.anchorDate} tutorialMode={tutorialRestricted} tutorialStep={tutorialStepValue} tutorialTargetId={tutorialStepValue === 'execute-partial' ? TUTORIAL_PARTIAL_ASSIGNMENT_ID : TUTORIAL_EXECUTE_ASSIGNMENT_ID} onTutorialTaskRecorded={mode => { if (mode === 'complete') advanceTutorialStable('execute-complete', 'execute-partial'); else advanceTutorialStable('execute-partial', 'review-entry') }} onTutorialBlocked={tutorialNotice}/>}
           {page === 'calendar' && <CalendarPage onPrepared={openPrepared} onOpenAdjustment={date => openAdjustment(date, 'current-conflicts')} onAddTask={date => openAddTask(date, 'prefer-date')} tutorialMode={tutorialRestricted} tutorialHighlightDates={tutorialSession?.highlightDates} onTutorialBlocked={tutorialNotice}/>}
           {page === 'tasks' && <TasksPage onOpenIntake={() => navigate('intake')} onPrepared={openPrepared} tutorialMode={tutorialRestricted} onTutorialBlocked={tutorialNotice}/>}
           <Suspense fallback={<div className="page-loading"><div className="spinner"/><p>正在载入页面……</p></div>}>
@@ -1316,7 +1323,7 @@ export default function App() {
         onPrepared={openPrepared}
       />
       {actionNotice && !tutorialRestricted && <div className="action-result-toast"><div><strong>{actionNotice}</strong><span>当前操作已保存；需要时可以立即撤销。</span></div><div><button className="secondary-button" disabled={!canUndo} onClick={() => { undo(); setActionNotice('已恢复上一步') }}>撤销</button><button className="text-button" onClick={() => setActionNotice(undefined)}>关闭</button></div></div>}
-      <Modal open={firstLoginOpen} title="欢迎使用 · 选择个人计划起点" onClose={() => {}}>
+      <Modal open={firstLoginOpen} title="欢迎使用 · 选择个人计划起点" onClose={() => setFirstLoginOpen(false)}>
         <p className="onboarding-copy">云端还没有你的计划。游客数据不会被静默上传；请选择个人账号的独立起点。</p>
         <div className="template-options">
           {guestImportAvailable && <button onClick={() => void initializeAccount('import')}><strong>导入已修改的游客计划</strong><span>复制任务、任务组、目标、日期约束和当前执行状态；游客空间仍独立保留。</span></button>}
@@ -1326,7 +1333,7 @@ export default function App() {
       </Modal>
       <PwaUpdatePrompt />
       {tutorialBlockedNotice && <div className="tutorial-blocked-notice" role="status">{tutorialBlockedNotice}</div>}
-      <Analytics />
+      {!localTables && <Analytics />}
     </div>
   )
 }
@@ -1416,11 +1423,13 @@ function ActiveTimerReturnButton({ onOpen }: { onOpen: () => void }) {
   return <button className={`active-timer-return ${state.timer.running ? 'running' : 'paused'}`} onClick={onOpen}><Clock3 size={16}/><span><strong>{state.timer.running ? '正在计时' : '计时暂停'}</strong><small>{elapsed}</small></span></button>
 }
 
-function TodayPage({ onNavigate, onPrepared, onAddTask, onReview, todayOverride, tutorialMode = false, tutorialStep, tutorialTargetId, onTutorialTaskRecorded, onTutorialBlocked }: { onNavigate: (page: Page) => void; onPrepared: (state: AppState, event: PlanChangeEvent) => void; onAddTask: (date: string) => void; onReview: (date: string) => void; todayOverride?: string; tutorialMode?: boolean; tutorialStep?: TutorialStep; tutorialTargetId?: string; onTutorialTaskRecorded?: (mode: 'complete' | 'partial') => void; onTutorialBlocked?: (message?: string) => void }) {
+function TodayPage({ onTaskSaved, onNavigate, onPrepared, onAddTask, onReview, todayOverride, tutorialMode = false, tutorialStep, tutorialTargetId, onTutorialTaskRecorded, onTutorialBlocked }: { onTaskSaved: (message: string) => void; onNavigate: (page: Page) => void; onPrepared: (state: AppState, event: PlanChangeEvent) => void; onAddTask: (date: string) => void; onReview: (date: string) => void; todayOverride?: string; tutorialMode?: boolean; tutorialStep?: TutorialStep; tutorialTargetId?: string; onTutorialTaskRecorded?: (mode: 'complete' | 'partial') => void; onTutorialBlocked?: (message?: string) => void }) {
   const { state, namespace, commit, captureDailyPlanBaseline, startTimer } = useApp()
   const rawToday = todayOverride ?? todayISO()
   const defaultDate = clampDate(rawToday, state.settings.startDate, state.settings.endDate)
   const [date, setDate] = useState(defaultDate)
+  const [settingsTaskId, setSettingsTaskId] = useState<string>()
+  const openSettings = localTables && namespace === 'guest' && !tutorialMode ? setSettingsTaskId : undefined
   const [completeTarget, setCompleteTarget] = useState<Assignment>()
   const [completeDate, setCompleteDate] = useState<string>()
   const [actual, setActual] = useState('')
@@ -1430,13 +1439,13 @@ function TodayPage({ onNavigate, onPrepared, onAddTask, onReview, todayOverride,
   const [shiftDays, setShiftDays] = useState(1)
   const [reviewReminderDate, setReviewReminderDate] = useState<string>()
   const groups = useMemo(() => new Map(state.taskGroups.map(g => [g.id, g])), [state.taskGroups])
-  const tasks = state.assignments.filter(a => a.scheduledDate === date).sort((a,b) => (groups.get(b.groupId)?.priority ?? 0) - (groups.get(a.groupId)?.priority ?? 0) || a.status.localeCompare(b.status))
+  const tasks = state.assignments.filter(a => a.scheduledDate === date && isVisibleGroup(groups.get(a.groupId))).sort((a,b) => (taskCategory(groups, b).priority) - (taskCategory(groups, a).priority) || a.status.localeCompare(b.status))
   const activeTasks = tasks.filter(task => task.status !== 'done')
   const completedTasks = tasks.filter(task => task.status === 'done')
-  const counted = tasks.filter(a => groups.get(a.groupId)?.countInStats || state.settings.countWordsTime)
+  const counted = tasks.filter(a => taskCategory(groups, a).countInStats || state.settings.countWordsTime)
   const dailyBaseline = state.dailyPlanBaselines.find(item => item.date === date)
   const originalPlanned = dailyBaseline
-    ? dailyBaseline.assignments.reduce((sum, item) => sum + ((groups.get(item.groupId)?.countInStats || state.settings.countWordsTime) ? item.estimatedMinutes : 0), 0)
+    ? dailyBaseline.assignments.reduce((sum, item) => sum + (isVisibleGroup(groups.get(item.groupId)) && (!item.groupId || groups.get(item.groupId)?.countInStats || state.settings.countWordsTime) ? item.estimatedMinutes : 0), 0)
     : counted.reduce((sum, a) => sum + a.estimatedMinutes, 0)
   const remainingPlanned = counted.reduce((sum, a) => sum + effectiveMinutes(a), 0)
   const actualTotal = actualLearningSnapshot(state, date).actualMinutes
@@ -1452,7 +1461,7 @@ function TodayPage({ onNavigate, onPrepared, onAddTask, onReview, todayOverride,
   const risk = executionLoad > capacity
     ? `${dateContextLabel}已发生实际与剩余工作合计超过容量 ${minutesText(executionLoad - capacity)}`
     : firstRiskGoal ? `目标“${firstRiskGoal.title}”存在${goalRisks[0].latestRisk ? '最晚日期' : '期望日期'}风险` : undefined
-  const pendingPastTasks = state.assignments.filter(item => item.status !== 'done' && item.scheduledDate && item.scheduledDate < rawToday && !groups.get(item.groupId)?.recurring)
+  const pendingPastTasks = state.assignments.filter(item => isVisibleGroup(groups.get(item.groupId)) && item.status !== 'done' && item.scheduledDate && item.scheduledDate < rawToday && !groups.get(item.groupId)?.recurring)
   const resumableBatch = [...state.intakeBatches].reverse().find(batch => (batch.status === 'editing' || batch.status === 'pending' || batch.status === 'calculating') && batch.taskGroups.some(item => !item.appliedAt))
   const resumableBatchCount = resumableBatch?.taskGroups.filter(item => !item.appliedAt).length ?? 0
   useEffect(() => {
@@ -1477,7 +1486,7 @@ function TodayPage({ onNavigate, onPrepared, onAddTask, onReview, todayOverride,
     const movedAt = new Date().toISOString()
     for (const assignment of next.assignments) {
       const group = groups.get(assignment.groupId)
-      if (!assignment.scheduledDate || assignment.status === 'done' || group?.recurring) continue
+      if (!isVisibleGroup(group) || !assignment.scheduledDate || assignment.status === 'done' || group?.recurring) continue
       const inScope = shiftScope === 'today' ? assignment.scheduledDate === date : assignment.scheduledDate >= date
       if (!inScope) continue
       if (assignment.locked || next.timer.assignmentId === assignment.id) { ignoredLocked += 1; continue }
@@ -1530,7 +1539,7 @@ function TodayPage({ onNavigate, onPrepared, onAddTask, onReview, todayOverride,
     if (current <= state.settings.startDate) return
     const reviewedDates = new Set(state.reviewRecords.map(record => record.date))
     const previousDate = state.assignments
-      .filter(a => a.scheduledDate && a.scheduledDate < current && !groups.get(a.groupId)?.recurring && !reviewedDates.has(a.scheduledDate))
+      .filter(a => isVisibleGroup(groups.get(a.groupId)) && a.scheduledDate && a.scheduledDate < current && !groups.get(a.groupId)?.recurring && !reviewedDates.has(a.scheduledDate))
       .map(a => a.scheduledDate!)
       .sort()
       .at(-1)
@@ -1608,14 +1617,16 @@ function TodayPage({ onNavigate, onPrepared, onAddTask, onReview, todayOverride,
     </section>
     <div className="load-metric-note" role="note"><Sparkles size={15}/><span><strong>怎么区分？</strong>原计划是最初估计；执行负载是实际/推断用时 + 未完成剩余预计，用来和当天容量比较。</span></div>
     {state.settings.showWarnings && risk && <div className="alert warning"><Sparkles size={18}/><div><strong>进度提醒</strong><span>{risk}</span></div></div>}
-    {isToday && activeTasks[0] && <section className="today-next-focus"><div><span><Sparkles size={15}/>下一项建议</span><strong>{activeTasks[0].title}</strong><small>{groups.get(activeTasks[0].groupId)?.subject ?? '其他'} · 剩余约 {minutesText(effectiveMinutes(activeTasks[0]))}</small></div><button className={`primary-button ${tutorialMode ? 'tutorial-disabled-control' : ''}`} aria-disabled={tutorialMode || undefined} onClick={() => { if (tutorialMode) { onTutorialBlocked?.('教程中先按高亮步骤记录完成'); return }; startTimer(activeTasks[0].id); onNavigate('timer') }}><Clock3 size={16}/>开始专注</button></section>}
+    {isToday && activeTasks[0] && <section className="today-next-focus"><div><span><Sparkles size={15}/>下一项建议</span><strong>{activeTasks[0].title}</strong><small>{taskCategory(groups, activeTasks[0]).subject} · 剩余约 {minutesText(effectiveMinutes(activeTasks[0]))}</small></div><button className={`primary-button ${tutorialMode ? 'tutorial-disabled-control' : ''}`} aria-disabled={tutorialMode || undefined} onClick={() => { if (tutorialMode) { onTutorialBlocked?.('教程中先按高亮步骤记录完成'); return }; startTimer(activeTasks[0].id); onNavigate('timer') }}><Clock3 size={16}/>开始专注</button></section>}
     <section className="section-block">
       <div className="section-title"><div><h2>{isToday ? '今日任务' : isPast ? `${fmtDate(date)} 的执行记录` : `${fmtDate(date)} 的计划任务`}</h2><p>{isPast ? '已完成记录保持不变；未完成任务可在待处理视图继续安排。' : '完成后勾选，可录入精确到 1 分钟的实际用时。'}</p></div></div>
       <div className="task-list">{tasks.length ? <>
-        {activeTasks.map(a => <TaskCard key={a.id} assignment={a} group={groups.get(a.groupId)!} onComplete={openComplete} onOpenTimer={() => onNavigate('timer')} tutorialTarget={tutorialMode && ['execute-complete', 'execute-partial'].includes(tutorialStep ?? '') && a.id === tutorialTargetId} tutorialLocked={tutorialMode} tutorialDisabled={tutorialMode && !(['execute-complete', 'execute-partial'].includes(tutorialStep ?? '') && a.id === tutorialTargetId)} onTutorialBlocked={onTutorialBlocked}/>)}
-        {completedTasks.length > 0 && <details className="completed-task-section"><summary>已完成 {completedTasks.length} 项<span>展开查看</span></summary><div>{completedTasks.map(a => <TaskCard key={a.id} assignment={a} group={groups.get(a.groupId)!} onComplete={openComplete} onOpenTimer={() => onNavigate('timer')} tutorialLocked={tutorialMode} tutorialDisabled={tutorialMode} onTutorialBlocked={onTutorialBlocked}/>)}</div></details>}
+        {activeTasks.map(a => <TaskCard key={a.id} assignment={a} group={taskCategory(groups, a)} onSettings={openSettings} onComplete={openComplete} onOpenTimer={() => onNavigate('timer')} tutorialTarget={tutorialMode && ['execute-complete', 'execute-partial'].includes(tutorialStep ?? '') && a.id === tutorialTargetId} tutorialLocked={tutorialMode} tutorialDisabled={tutorialMode && !(['execute-complete', 'execute-partial'].includes(tutorialStep ?? '') && a.id === tutorialTargetId)} onTutorialBlocked={onTutorialBlocked}/>)}
+        {completedTasks.length > 0 && <details className="completed-task-section"><summary>已完成 {completedTasks.length} 项<span>展开查看</span></summary><div>{completedTasks.map(a => <TaskCard key={a.id} assignment={a} group={taskCategory(groups, a)} onSettings={openSettings} onComplete={openComplete} onOpenTimer={() => onNavigate('timer')} tutorialLocked={tutorialMode} tutorialDisabled={tutorialMode} onTutorialBlocked={onTutorialBlocked}/>)}</div></details>}
       </> : <div className="empty-state today-empty-actions"><CheckCircle2 size={30}/><h3>{isToday ? '今天没有已排期任务' : '该日没有任务'}</h3><p>{isToday && resumableBatchCount ? `还有 ${resumableBatchCount} 项任务待排期。` : state.assignments.length ? '可以到月历调整计划，或设置这一天的可用时间。' : '先把手里的任务录入系统，再统一生成第一份计划。'}</p>{!state.assignments.length && <button className="primary-button" onClick={() => onNavigate('intake')}><Inbox size={16}/>{resumableBatchCount ? '去排期' : '开始录入任务'}</button>}</div>}</div>
     </section>
+    {openSettings && settingsTaskId && <TodayTaskSettings key={settingsTaskId} taskId={settingsTaskId}
+      onClose={() => setSettingsTaskId(undefined)} onSaved={onTaskSaved}/>}
     <Modal open={Boolean(completeTarget)} title={completeTarget ? `记录：${completeTarget.title}` : '记录任务'} onClose={closeCompletion}>
       <div className="form-stack">
         <p className="muted-text">{completeDate && completeDate < rawToday ? `历史补录：实际用时将计入 ${fmtDate(completeDate)}` : '实际用时将计入今天'}</p>
@@ -1685,27 +1696,11 @@ function CalendarPage({ onPrepared, onOpenAdjustment, onAddTask, tutorialMode = 
   const groups = useMemo(() => new Map(state.taskGroups.map(group => [group.id, group])), [state.taskGroups])
 
   useEffect(() => {
-    const item = taskOpenId ? state.assignments.find(assignment => assignment.id === taskOpenId) : undefined
-    setTaskTitleDraft(item?.title ?? '')
-    setTaskDurationDraft(item?.estimatedMinutes)
-  }, [taskOpenId])
-
-  useEffect(() => {
     const updateLimit = () => setCalendarTaskLimit(window.innerWidth >= 1400 ? 4 : window.innerWidth >= 900 ? 3 : 2)
     window.addEventListener('resize', updateLimit)
     return () => window.removeEventListener('resize', updateLimit)
   }, [])
 
-  useEffect(() => {
-    if (!overflowPanel) return
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      const target = event.target as HTMLElement | null
-      if (target?.closest('.calendar-overflow-panel') || target?.closest('.calendar-more-button')) return
-      setOverflowPanel(undefined)
-    }
-    document.addEventListener('pointerdown', closeOnOutsidePointer)
-    return () => document.removeEventListener('pointerdown', closeOnOutsidePointer)
-  }, [overflowPanel])
   const monthStart = startOfMonth(month)
   const monthEnd = endOfMonth(month)
   const monthDays = dateRange(format(monthStart, 'yyyy-MM-dd'), format(monthEnd, 'yyyy-MM-dd'))
@@ -1722,8 +1717,8 @@ function CalendarPage({ onPrepared, onOpenAdjustment, onAddTask, tutorialMode = 
     const manualB = b.intentStrength === 'manual' ? 1 : 0
     if (manualA !== manualB) return manualB - manualA
     if (a.locked !== b.locked) return Number(b.locked) - Number(a.locked)
-    const priorityA = groups.get(a.groupId)?.priority ?? 0
-    const priorityB = groups.get(b.groupId)?.priority ?? 0
+    const priorityA = taskCategory(groups, a).priority
+    const priorityB = taskCategory(groups, b).priority
     if (priorityA !== priorityB) return priorityB - priorityA
     if (a.status === 'done' && b.status !== 'done') return 1
     if (a.status !== 'done' && b.status === 'done') return -1
@@ -1761,13 +1756,13 @@ function CalendarPage({ onPrepared, onOpenAdjustment, onAddTask, tutorialMode = 
     onPrepared(prepared, event)
   }
 
-  const tasksFor = (date: string) => sortTasks(state.assignments.filter(assignment => assignment.scheduledDate === date))
+  const tasksFor = (date: string) => sortTasks(state.assignments.filter(assignment => assignment.scheduledDate === date && isVisibleGroup(groups.get(assignment.groupId))))
   const countedMinutes = (assignment: Assignment) => effectiveMinutes(assignment)
   const loadFor = (date: string) => planningDayLoad(state, date)
 
   const moveWithValidation = (assignmentId: string, targetDate: string) => {
     const assignment = state.assignments.find(item => item.id === assignmentId)
-    const group = assignment && groups.get(assignment.groupId)
+    const group = assignment && taskCategory(groups, assignment)
     if (!assignment || !group || assignment.scheduledDate === targetDate) return false
     if (assignment.status === 'done') { window.alert('已完成任务属于历史执行记录，不能直接移动。请先在任务详情中重新打开。'); return false }
     if (assignment.locked) { window.alert('该任务已锁定。请先明确解锁，再重新选择日期。'); return false }
@@ -1775,6 +1770,12 @@ function CalendarPage({ onPrepared, onOpenAdjustment, onAddTask, tutorialMode = 
     if (!targetDate || targetDate < state.settings.startDate || targetDate > state.settings.endDate) {
       window.alert('目标日期超出当前计划范围。')
       return false
+    }
+
+    if (localTables && !tutorialMode) {
+      updateAssignment(assignmentId, { scheduledDate: targetDate })
+      setMoveNotice({ id: assignmentId, title: assignment.title, date: targetDate })
+      return true
     }
 
     const placementChecks = checkAssignmentPlacement(state, assignmentId, targetDate)
@@ -1858,9 +1859,12 @@ function CalendarPage({ onPrepared, onOpenAdjustment, onAddTask, tutorialMode = 
     }, 460)
   }
   const cancelLongPress = () => window.clearTimeout(longPressTimer.current)
-  const openTaskUnlessLongPressed = (assignmentId: string) => {
+  const openTaskUnlessLongPressed = (assignment: Assignment) => {
     if (longPressActivated.current) { longPressActivated.current = false; return }
-    setTaskOpenId(assignmentId)
+    setTaskTitleDraft(assignment.title)
+    setTaskDurationDraft(assignment.estimatedMinutes)
+    setGroupChangeTargetId(undefined)
+    setTaskOpenId(assignment.id)
   }
   const chooseCalendarDate = (date: string) => {
     if (moveModeTaskId) {
@@ -1919,7 +1923,7 @@ function CalendarPage({ onPrepared, onOpenAdjustment, onAddTask, tutorialMode = 
   const dayTasks = dayOpen ? tasksFor(dayOpen) : []
   const dayCfg = dayOpen ? getDayConfig(state, dayOpen) : undefined
   const taskOpen = taskOpenId ? state.assignments.find(item => item.id === taskOpenId) : undefined
-  const taskOpenGroup = taskOpen ? groups.get(taskOpen.groupId) : undefined
+  const taskOpenGroup = taskOpen ? taskCategory(groups, taskOpen) : undefined
   const taskOpenDurationSuggestion = taskOpen ? allDurationSuggestions(state).find(item => item.groupId === taskOpen.groupId) : undefined
   const saveTaskBasics = () => {
     if (!taskOpen) return
@@ -2099,9 +2103,9 @@ function CalendarPage({ onPrepared, onOpenAdjustment, onAddTask, tutorialMode = 
                   onPointerUp={cancelLongPress}
                   onPointerCancel={cancelLongPress}
                   onPointerMove={cancelLongPress}
-                  onClick={event => { event.stopPropagation(); openTaskUnlessLongPressed(assignment.id) }}
+                  onClick={event => { event.stopPropagation(); openTaskUnlessLongPressed(assignment) }}
                   className={assignment.status === 'done' ? 'mini-done' : ''}
-                ><span className={`subject-dot subject-${groups.get(assignment.groupId)?.subject}`}/><span>{assignment.title}</span><em>{minutesText(assignment.estimatedMinutes)}</em></div>)}
+                ><span className={`subject-dot subject-${taskCategory(groups, assignment).subject}`}/><span>{assignment.title}</span><em>{minutesText(assignment.estimatedMinutes)}</em></div>)}
                 {tasks.length > calendarTaskLimit && <button className="calendar-more-button" onClick={event => openOverflow(date, event)}>+{tasks.length - calendarTaskLimit} 项</button>}
               </div>
               {dragTargetDate === date && dragged && <div className={`calendar-drop-preview ${projected > capacity ? 'over' : ''}`}><strong>放入后 {minutesText(projected)}</strong><span>{projected > capacity ? `超载 ${minutesText(projected - capacity)}` : `剩余 ${minutesText(capacity - projected)}`}</span></div>}
@@ -2123,14 +2127,14 @@ function CalendarPage({ onPrepared, onOpenAdjustment, onAddTask, tutorialMode = 
             </button>
             <div className="calendar-week-tasks">
               {tasks.length === 0 && <button className="calendar-week-empty" onClick={() => inPlan && chooseCalendarDate(date)}>当天没有任务</button>}
-              {tasks.map(assignment => <button key={assignment.id} className={assignment.status === 'done' ? 'mini-done' : ''} onPointerDown={() => startLongPress(assignment.id)} onPointerUp={cancelLongPress} onPointerCancel={cancelLongPress} onPointerMove={cancelLongPress} onClick={() => openTaskUnlessLongPressed(assignment.id)}><span className={`subject-dot subject-${groups.get(assignment.groupId)?.subject}`}/><div><strong>{assignment.title}</strong><span>{groups.get(assignment.groupId)?.subject} · {minutesText(assignment.estimatedMinutes)}</span></div>{assignment.locked && <Lock size={13}/>}</button>)}
+              {tasks.map(assignment => <button key={assignment.id} className={assignment.status === 'done' ? 'mini-done' : ''} onPointerDown={() => startLongPress(assignment.id)} onPointerUp={cancelLongPress} onPointerCancel={cancelLongPress} onPointerMove={cancelLongPress} onClick={() => openTaskUnlessLongPressed(assignment)}><span className={`subject-dot subject-${taskCategory(groups, assignment).subject}`}/><div><strong>{assignment.title}</strong><span>{taskCategory(groups, assignment).subject} · {minutesText(assignment.estimatedMinutes)}</span></div>{assignment.locked && <Lock size={13}/>}</button>)}
             </div>
           </article>
         })}
       </div>}
     </section>
 
-    {overflowPanel && <div className="calendar-overflow-backdrop" onMouseDown={() => setOverflowPanel(undefined)}>
+    {overflowPanel && <Backdrop className={`calendar-overflow-backdrop${dragAssignmentId ? ' is-dragging' : ''}`} onClose={() => setOverflowPanel(undefined)}>
       <section className="calendar-overflow-panel" style={{ top: overflowPanel.top, left: overflowPanel.left }} onMouseDown={event => event.stopPropagation()}>
         <header><div><strong>{fmtDate(overflowPanel.date)} · 其余 {overflowTasks.length} 项</strong><span>这些是日期格中未显示的任务，可直接拖到月历其他日期。</span></div><button className="icon-button" onClick={() => setOverflowPanel(undefined)}><X size={18}/></button></header>
         <div className="overflow-bulk-bar"><span>已选择 {overflowSelectedIds.length} 项</span><div className="button-wrap"><button className="secondary-button" disabled={!overflowSelectedIds.length} onClick={() => bulkMove(overflowSelectedIds)}>批量移动</button><button className="secondary-button" disabled={!overflowSelectedIds.length} onClick={shiftOverflowSelected}>顺延一天</button><button className="secondary-button" disabled={!overflowSelectedIds.length} onClick={lockOverflowSelected}>锁定</button></div></div>
@@ -2148,12 +2152,12 @@ function CalendarPage({ onPrepared, onOpenAdjustment, onAddTask, tutorialMode = 
             onPointerMove={cancelLongPress}
           >
             <input type="checkbox" checked={overflowSelectedIds.includes(assignment.id)} onChange={event => setOverflowSelectedIds(previous => event.target.checked ? [...previous, assignment.id] : previous.filter(id => id !== assignment.id))}/>
-            <button className="overflow-task-content" onClick={() => openTaskUnlessLongPressed(assignment.id)}><span className={`subject-dot subject-${groups.get(assignment.groupId)?.subject}`}/><div><strong>{assignment.title}</strong><span>{groups.get(assignment.groupId)?.subject} · {minutesText(assignment.estimatedMinutes)}</span></div></button>
-            {assignment.locked ? <small>已锁定</small> : <button className="text-button" onClick={() => setTaskOpenId(assignment.id)}>移动</button>}
+            <button className="overflow-task-content" onClick={() => openTaskUnlessLongPressed(assignment)}><span className={`subject-dot subject-${taskCategory(groups, assignment).subject}`}/><div><strong>{assignment.title}</strong><span>{taskCategory(groups, assignment).subject} · {minutesText(assignment.estimatedMinutes)}</span></div></button>
+            {assignment.locked ? <small>已锁定</small> : <button className="text-button" onClick={() => openTaskUnlessLongPressed(assignment)}>移动</button>}
           </div>)}
         </div>
       </section>
-    </div>}
+    </Backdrop>}
 
     <Modal open={Boolean(dayOpen)} title={dayOpen ? `${fmtDate(dayOpen)} · ${fmtWeekday(dayOpen)}` : '日期'} mobileSheet onClose={() => { setDayOpen(undefined); setSelectedIds([]); setPendingDayType(undefined); setPendingDayNote(''); setPendingCustomMinutes(undefined); setPendingAvailabilityMode('default'); setPendingAvailableMinutes(60); setPendingBufferReason(''); setPendingBufferPreference('preserve') }} wide>
       {dayOpen && dayCfg && dayPreviewState && <>
@@ -2188,7 +2192,7 @@ function CalendarPage({ onPrepared, onOpenAdjustment, onAddTask, tutorialMode = 
           }}>预览缓冲日调整</button> : <button className="secondary-button" onClick={() => onOpenAdjustment(dayOpen)}>查看调整建议</button>}
           <button className="secondary-button" disabled={!selectedIds.length} onClick={() => bulkMove()}>批量移动</button>
         </div></div>
-        <div className="day-task-list">{dayTasks.map(assignment => <label key={assignment.id} className="select-task-row" onPointerDown={() => startLongPress(assignment.id)} onPointerUp={cancelLongPress} onPointerCancel={cancelLongPress} onPointerMove={cancelLongPress}><input type="checkbox" checked={selectedIds.includes(assignment.id)} onChange={event => setSelectedIds(previous => event.target.checked ? [...previous, assignment.id] : previous.filter(id => id !== assignment.id))}/><button className="select-task-content" onClick={event => { event.preventDefault(); openTaskUnlessLongPressed(assignment.id) }}><strong>{assignment.title}</strong><span>{groups.get(assignment.groupId)?.subject} · {minutesText(assignment.estimatedMinutes)}</span></button>{assignment.locked && <small>已锁定</small>}</label>)}</div>
+        <div className="day-task-list">{dayTasks.map(assignment => <label key={assignment.id} className="select-task-row" onPointerDown={() => startLongPress(assignment.id)} onPointerUp={cancelLongPress} onPointerCancel={cancelLongPress} onPointerMove={cancelLongPress}><input type="checkbox" checked={selectedIds.includes(assignment.id)} onChange={event => setSelectedIds(previous => event.target.checked ? [...previous, assignment.id] : previous.filter(id => id !== assignment.id))}/><button className="select-task-content" onClick={event => { event.preventDefault(); openTaskUnlessLongPressed(assignment) }}><strong>{assignment.title}</strong><span>{taskCategory(groups, assignment).subject} · {minutesText(assignment.estimatedMinutes)}</span></button>{assignment.locked && <small>已锁定</small>}</label>)}</div>
       </>}
     </Modal>
 
@@ -2201,25 +2205,39 @@ function CalendarPage({ onPrepared, onOpenAdjustment, onAddTask, tutorialMode = 
       </div>}
     </Modal>
 
-    <Drawer open={Boolean(taskOpen)} title={taskOpen?.title ?? '任务详情'} subtitle={taskOpenGroup ? `${taskOpenGroup.subject} · ${priorityLabel(taskOpenGroup.priority)}优先级` : undefined} onClose={() => setTaskOpenId(undefined)}>
+    <Modal open={Boolean(taskOpen)} title="任务设置" mobileFullscreen className="calendar-task-settings"
+      onClose={() => setTaskOpenId(undefined)}
+      footer={taskOpen && <div className="modal-actions">
+        <button className="danger-button" onClick={() => { const prepared = prepareAssignmentDelete(taskOpen.id); setTaskOpenId(undefined); onPrepared(prepared.state, prepared.event) }}><Trash2 size={16}/>移除任务</button>
+        <button className="primary-button" disabled={(taskTitleDraft.trim() || taskOpen.title) === taskOpen.title && (taskDurationDraft ?? taskOpen.estimatedMinutes) === taskOpen.estimatedMinutes} onClick={saveTaskBasics}>保存基本信息</button>
+      </div>}
+    >
       {taskOpen && taskOpenGroup && <div className="task-quick-editor">
         <div className="task-detail-metrics"><div><span>预计时间</span><strong>{minutesText(taskOpen.estimatedMinutes)}</strong></div><div><span>状态</span><strong>{taskOpen.status === 'done' ? '已完成' : taskOpen.status === 'partial' ? '部分完成' : '待完成'}</strong></div><div><span>排期来源</span><strong>{taskOpen.intentStrength === 'manual' ? '用户手动' : taskOpen.scheduleSource}</strong></div></div>
-        <label className="field"><span>任务标题</span><input value={taskTitleDraft} onChange={event => setTaskTitleDraft(event.target.value)}/></label>
-        <label className="field"><span>预计时长（分钟）</span><NumericInput min={1} max={1440} value={taskDurationDraft ?? taskOpen.estimatedMinutes} onValueChange={setTaskDurationDraft}/><small>修改后先预览影响；默认不移动日期。</small></label>
-        <label className="field"><span>移动到</span><input type="date" min={state.settings.startDate} max={state.settings.endDate} value={taskOpen.scheduledDate ?? ''} onChange={event => moveWithValidation(taskOpen.id, event.target.value)}/></label>
-        <label className="field"><span>所属任务组</span><select value={taskOpen.groupId} onChange={event => {
-          if (event.target.value === taskOpen.groupId) return
-          setGroupChangeTargetId(event.target.value)
-        }}>
-          <option value={taskOpen.groupId}>{taskOpenGroup.subject} · {taskOpenGroup.title}（当前）</option>
-          {state.taskGroups.filter(group => group.id !== taskOpen.groupId && !group.hiddenStandalone && !group.recurring && group.status !== 'completed').map(group => <option key={group.id} value={group.id}>{group.subject} · {group.title}</option>)}
-        </select><small>更换任务组会先展示继承规则、编号、预计时长和当前日期影响，不会直接修改。</small></label>
-        <label className="switch-row"><button type="button" className={`switch ${taskOpen.locked ? 'on' : ''}`} onClick={() => updateAssignment(taskOpen.id, { locked: !taskOpen.locked })}><i/></button><span>锁定任务，自动方案不得移动</span></label><div className="task-editor-actions"><button className="primary-button" disabled={(taskTitleDraft.trim() || taskOpen.title) === taskOpen.title && (taskDurationDraft ?? taskOpen.estimatedMinutes) === taskOpen.estimatedMinutes} onClick={saveTaskBasics}>保存基本信息</button><span>标题一次保存；时长变化会先生成最小作用域预览。</span></div>
-        <div className="task-impact-note"><strong>关联目标</strong><span>{state.goals.filter(goal => goal.linkedAssignmentIds.includes(taskOpen.id) || goal.linkedTaskGroupIds.includes(taskOpen.groupId) || goal.completionConditions.some(condition => condition.groupId === taskOpen.groupId)).map(goal => `${goal.title}（最晚 ${goal.latestDate}）`).join('；') || '无关联目标'}。移动出现超载或目标风险时，系统会先说明后果。</span></div>
+        <div className="form-grid">
+          <label className="field span-2">
+            <span>任务标题</span>
+            <input value={taskTitleDraft} onChange={event => setTaskTitleDraft(event.target.value)}/>
+          </label>
+          <label className="field span-2"><span>所属任务组</span><select aria-label="所属任务组" value={taskOpen.groupId} onChange={event => {
+            if (event.target.value === taskOpen.groupId) return
+            setGroupChangeTargetId(event.target.value)
+          }}>
+            <option value={taskOpen.groupId}>{taskOpenGroup.subject} · {taskOpenGroup.title}（当前）</option>
+            {state.taskGroups.filter(group => group.id !== taskOpen.groupId && !group.hiddenStandalone && !group.recurring && group.status !== 'completed').map(group => <option key={group.id} value={group.id}>{group.subject} · {group.title}</option>)}
+          </select>
+            <small className="muted-text">{taskOpenGroup.subject} · {priorityLabel(taskOpenGroup.priority)}优先级。更换任务组前会先预览影响。</small>
+          </label>
+          <label className="field"><span>移动到</span><input type="date" min={state.settings.startDate} max={state.settings.endDate} value={taskOpen.scheduledDate ?? ''} onChange={event => moveWithValidation(taskOpen.id, event.target.value)}/></label>
+          <label className="field"><span>预计时长（分钟）</span><NumericInput min={1} max={1440} value={taskDurationDraft ?? taskOpen.estimatedMinutes} onValueChange={setTaskDurationDraft}/></label>
+          <small className="muted-text span-2">改期和锁定即时生效。保存时长变更前会先预览，默认不改日期。</small>
+        </div>
+        <label className="switch-row"><button type="button" role="switch" aria-checked={taskOpen.locked} className={`switch ${taskOpen.locked ? 'on' : ''}`} onClick={() => updateAssignment(taskOpen.id, { locked: !taskOpen.locked })}><i/></button><span>锁定任务，自动方案不得移动</span></label>
+        <div className="task-impact-note"><strong>关联目标</strong><span>{state.goals.filter(goal => goal.linkedAssignmentIds.includes(taskOpen.id) || goal.linkedTaskGroupIds.includes(taskOpen.groupId) || goal.completionConditions.some(condition => condition.groupId === taskOpen.groupId)).map(goal => `${goal.title}（最晚 ${goal.latestDate}）`).join('；') || '无关联目标'}。</span></div>
         {taskOpenDurationSuggestion && <div className="task-impact-note duration-detail-suggestion"><strong>历史用时建议</strong><span>最近 {taskOpenDurationSuggestion.sampleCount} 个有效样本平均 {taskOpenDurationSuggestion.recentAverage} 分钟；当前组预计 {taskOpenDurationSuggestion.currentEstimate} 分钟，建议 {taskOpenDurationSuggestion.suggestedEstimate} 分钟。接受后仍会先展示日期调整方案。</span><button className="secondary-button" onClick={() => { const prepared = prepareDurationChange(taskOpenDurationSuggestion); setTaskOpenId(undefined); onPrepared(prepared.state, prepared.event) }}>查看时长调整方案</button></div>}
-        <div className="drawer-danger-zone">{taskOpen.status === 'done' && <button className="secondary-button" onClick={() => reopenAssignment(taskOpen.id)}>重新打开任务</button>}<button className="danger-button" onClick={() => { const prepared = prepareAssignmentDelete(taskOpen.id); setTaskOpenId(undefined); onPrepared(prepared.state, prepared.event) }}><Trash2 size={16}/>移除任务</button></div>
+        {taskOpen.status === 'done' && <button className="secondary-button" onClick={() => reopenAssignment(taskOpen.id)}>重新打开任务</button>}
       </div>}
-    </Drawer>
+    </Modal>
 
     <AssignmentGroupChangeDialog
       open={Boolean(taskOpen && groupChangeTarget)}
@@ -2259,26 +2277,30 @@ function TasksPage({ onOpenIntake, onPrepared, tutorialMode = false, onTutorialB
   const [taskMoveDate, setTaskMoveDate] = useState(todayISO())
   const assignmentsByGroup = useMemo(() => new Map(state.taskGroups.map(group => [group.id, state.assignments.filter(item => item.groupId === group.id)])), [state.taskGroups, state.assignments])
   const groupMap = useMemo(() => new Map(state.taskGroups.map(group => [group.id, group])), [state.taskGroups])
-  const subjects = Array.from(new Set([...state.settings.customSubjects, ...state.taskGroups.map(group => group.subject)])).sort()
+  const subjects = Array.from(new Set([
+    ...state.settings.customSubjects, ...state.taskGroups.map(group => group.subject),
+    ...state.assignments.filter(item => !item.groupId && item.subject).map(item => item.subject!),
+  ])).sort()
   const today = todayISO()
   const query = search.trim().toLowerCase()
   const groups = state.taskGroups.filter(group => !group.hiddenStandalone && (showHidden || !group.hidden) && (priority === 'all' || group.priority === priority) && (subject === 'all' || group.subject === subject) && (`${group.subject}${group.title}${group.notes ?? ''}`.toLowerCase().includes(query)))
   const taskCounts = useMemo(() => {
-    const active = state.assignments.filter(item => item.status !== 'done')
+    const visible = state.assignments.filter(item => isVisibleGroup(groupMap.get(item.groupId)))
+    const active = visible.filter(item => item.status !== 'done')
     return {
       attention: active.filter(item => !item.scheduledDate || item.scheduledDate < today).length,
       unscheduled: active.filter(item => !item.scheduledDate).length,
       overdue: active.filter(item => Boolean(item.scheduledDate && item.scheduledDate < today)).length,
       today: active.filter(item => item.scheduledDate === today).length,
       future: active.filter(item => Boolean(item.scheduledDate && item.scheduledDate > today)).length,
-      done: state.assignments.filter(item => item.status === 'done').length,
-      all: state.assignments.length,
+      done: visible.filter(item => item.status === 'done').length,
+      all: visible.length,
     }
-  }, [state.assignments, today])
+  }, [state.assignments, groupMap, today])
   const tasks = useMemo(() => state.assignments
     .filter(item => {
-      const group = groupMap.get(item.groupId)
-      if (!group || group.status === 'archived') return false
+      const group = taskCategory(groupMap, item)
+      if (!isVisibleGroup(group)) return false
       if (priority !== 'all' && group.priority !== priority) return false
       if (subject !== 'all' && group.subject !== subject) return false
       if (query && !`${item.title} ${item.notes ?? ''} ${group.title} ${group.subject}`.toLowerCase().includes(query)) return false
@@ -2294,7 +2316,7 @@ function TasksPage({ onOpenIntake, onPrepared, tutorialMode = false, onTutorialB
       const attentionA = a.status !== 'done' && (!a.scheduledDate || a.scheduledDate < today) ? 0 : 1
       const attentionB = b.status !== 'done' && (!b.scheduledDate || b.scheduledDate < today) ? 0 : 1
       if (attentionA !== attentionB) return attentionA - attentionB
-      return (a.scheduledDate ?? '9999-12-31').localeCompare(b.scheduledDate ?? '9999-12-31') || (groupMap.get(b.groupId)?.priority ?? 0) - (groupMap.get(a.groupId)?.priority ?? 0)
+      return (a.scheduledDate ?? '9999-12-31').localeCompare(b.scheduledDate ?? '9999-12-31') || (taskCategory(groupMap, b).priority) - (taskCategory(groupMap, a).priority)
     }), [state.assignments, groupMap, priority, subject, query, taskFilter, today])
   const visibleTasks = tasks.slice(0, visibleTaskCount)
   useEffect(() => {
@@ -2412,16 +2434,19 @@ function TasksPage({ onOpenIntake, onPrepared, tutorialMode = false, onTutorialB
       <div className="task-filter-tabs">{filterOptions.map(item => <button key={item.id} className={taskFilter === item.id ? 'active' : ''} onClick={() => setTaskFilter(item.id)}><span>{item.label}</span><em>{item.count}</em></button>)}</div>
       {tasks.length > 0 && <div className="task-bulk-bar"><label className="task-bulk-select"><input type="checkbox" checked={visibleTasks.length > 0 && visibleTasks.every(item => selectedTaskIds.includes(item.id))} onChange={toggleAllVisible}/><span>选择当前显示</span></label>{selectedTaskIds.length > 0 ? <><strong>已选 {selectedTaskIds.length} 项</strong><button className="secondary-button" onClick={batchComplete}>批量完成</button><button className="secondary-button" onClick={() => batchUpdateLock(true)}>批量锁定</button><button className="secondary-button" onClick={() => batchUpdateLock(false)}>批量解除锁定</button><button className="text-button" onClick={batchArchiveGroups}>批量归档所属任务组</button><button className="text-button" onClick={() => setSelectedTaskIds([])}>清除选择</button></> : <span className="muted-text">可一次完成、锁定或归档多项任务。</span>}</div>}
       <section className="assignment-list">{visibleTasks.map(item => {
-        const group = groupMap.get(item.groupId)!
+        const group = taskCategory(groupMap, item)
         const overdue = item.status !== 'done' && Boolean(item.scheduledDate && item.scheduledDate < today)
         const unscheduled = item.status !== 'done' && !item.scheduledDate
         return <article className={`assignment-list-card ${overdue || unscheduled ? 'needs-attention' : ''} ${selectedTaskIds.includes(item.id) ? 'selected' : ''}`} key={item.id}>
-          <label className="assignment-select-checkbox" aria-label={`选择任务${item.title}`}><input type="checkbox" checked={selectedTaskIds.includes(item.id)} onChange={event => setSelectedTaskIds(current => event.target.checked ? [...current, item.id] : current.filter(id => id !== item.id))}/></label><div className="assignment-list-main"><div className="task-title-row"><span className={`subject-pill subject-${group.subject}`}>{group.subject}</span><span className={`priority-badge priority-${group.priority}`}>{priorityLabel(group.priority)}</span><strong>{item.title}</strong></div><div className="task-meta"><span>{group.title}</span><span>{item.status === 'done' ? '已完成' : item.status === 'partial' ? `部分完成 ${item.progress}%` : '待完成'}</span><span>{item.scheduledDate ? (overdue ? `逾期于 ${fmtDate(item.scheduledDate)}` : fmtDate(item.scheduledDate)) : '未安排日期'}</span><span>预计 {minutesText(item.estimatedMinutes)}</span>{item.actualMinutes > 0 && <span>实际 {minutesText(item.actualMinutes)}</span>}</div>{item.notes && <p>{item.notes}</p>}</div>
+          <label className="assignment-select-checkbox" aria-label={`选择任务${item.title}`}><input type="checkbox" checked={selectedTaskIds.includes(item.id)} onChange={event => setSelectedTaskIds(current => event.target.checked ? [...current, item.id] : current.filter(id => id !== item.id))}/></label><div className="assignment-list-main"><div className="task-title-row"><span className={`subject-pill subject-${group.subject}`}>{group.subject}</span><span className={`priority-badge priority-${group.priority}`}>{priorityLabel(group.priority)}</span><strong>{item.title}</strong></div><div className="task-meta"><span>{group.hiddenStandalone ? '独立任务' : `任务组：${group.title}`}</span><span>{item.status === 'done' ? '已完成' : item.status === 'partial' ? `部分完成 ${item.progress}%` : '待完成'}</span><span>{item.scheduledDate ? (overdue ? `逾期于 ${fmtDate(item.scheduledDate)}` : fmtDate(item.scheduledDate)) : '未安排日期'}</span><span>预计 {minutesText(item.estimatedMinutes)}</span>{item.actualMinutes > 0 && <span>实际 {minutesText(item.actualMinutes)}</span>}</div>{item.notes && <p>{item.notes}</p>}</div>
           <div className="assignment-list-actions">{(overdue || unscheduled) && <button className="primary-button" disabled={item.locked || item.id === state.timer.assignmentId} title={item.locked ? '先解除锁定，再重新安排' : item.id === state.timer.assignmentId ? '请先结束当前计时' : undefined} onClick={() => { setTaskMoveDate(today > state.settings.startDate ? today : state.settings.startDate); setMovingTask(item) }}>安排日期</button>}<button className="secondary-button" onClick={() => updateAssignment(item.id, { locked: !item.locked })}>{item.locked ? '解除锁定' : '锁定'}</button><button className="danger-button" onClick={() => { const prepared = prepareAssignmentDelete(item.id); onPrepared(prepared.state, prepared.event) }}><Trash2 size={15}/>移除</button></div>
         </article>
       })}{tasks.length > visibleTasks.length && <div className="list-pagination"><span>已显示 {visibleTasks.length} / {tasks.length} 项</span><button className="secondary-button" onClick={() => setVisibleTaskCount(value => value + 100)}>加载后续 100 项</button></div>}{!tasks.length && <div className="empty-state"><CheckCircle2 size={30}/><h3>{taskFilter === 'attention' ? '没有待处理任务' : '没有符合条件的任务'}</h3><p>{taskFilter === 'attention' ? '所有任务都有明确去向。' : '尝试切换筛选或搜索条件。'}</p></div>}</section>
     </> : <>
-      <section className="group-list">{groups.map(group => { const items = assignmentsByGroup.get(group.id) ?? []; const done = items.filter(item => item.status === 'done').length; const actual = items.reduce((sum,item) => sum + item.actualMinutes,0); const planned = items.reduce((sum,item) => sum + item.estimatedMinutes,0); const durationSuggestion = allDurationSuggestions(state).find(item => item.groupId === group.id); const linkedGoals = state.goals.filter(goal => goal.linkedTaskGroupIds.includes(group.id) || goal.completionConditions.some(condition => condition.groupId === group.id)); return <article className="group-card" key={group.id}><div className="group-card-head"><div><span className={`subject-pill subject-${group.subject}`}>{group.subject}</span><span className={`priority-badge priority-${group.priority}`}>{priorityLabel(group.priority)}</span><span className="status-pill">{group.status === 'completed' ? '已完成' : group.status === 'archived' ? '已归档' : '进行中'}</span><h3>{group.title}</h3></div><div className="group-actions"><button className="text-button" onClick={() => { setMoveDate(today); setMovingGroup(group) }}>移动未完成</button><button className="text-button" onClick={() => setEditing(group)}>编辑</button><button className="icon-button danger-icon" aria-label={`删除任务组${group.title}`} onClick={() => { const prepared = prepareTaskGroupDelete(group.id); onPrepared(prepared.state, prepared.event) }}><Trash2 size={17}/></button></div></div><div className="group-stats"><span>{done}/{items.length} 已完成</span><span>预计 {minutesText(planned)}</span><span>实际 {minutesText(actual)}</span><span>关联目标 {linkedGoals.length}</span>{group.dailyMax && <span>每天最多 {group.dailyMax} 个</span>}</div><div className="progress-track"><i style={{width:`${items.length ? done/items.length*100 : 0}%`}}/></div>{(group.notes || group.sourceLabel) && <p className="group-note">{group.notes || group.sourceLabel}</p>}{durationSuggestion && <div className="duration-suggestion"><div><strong>发现用时校准机会</strong><span>当前 {durationSuggestion.currentEstimate} 分钟；最近 {durationSuggestion.sampleCount} 个有效样本平均 {Math.round(durationSuggestion.recentAverage)} 分钟，建议 {durationSuggestion.suggestedEstimate} 分钟。只会生成预览，不直接覆盖。</span></div><button className="secondary-button" onClick={() => { const prepared = prepareDurationChange(durationSuggestion); onPrepared(prepared.state, prepared.event) }}>查看时长调整方案</button></div>}</article> })}
+      <section className="group-list">{groups.map(group => { const items = assignmentsByGroup.get(group.id) ?? []; const done = items.filter(item => item.status === 'done').length; const actual = items.reduce((sum,item) => sum + item.actualMinutes,0); const planned = items.reduce((sum,item) => sum + item.estimatedMinutes,0); const durationSuggestion = allDurationSuggestions(state).find(item => item.groupId === group.id); const linkedGoals = state.goals.filter(goal => goal.linkedTaskGroupIds.includes(group.id) || goal.completionConditions.some(condition => condition.groupId === group.id)); return <article className="group-card" key={group.id}><div className="group-card-head"><div><span className={`subject-pill subject-${group.subject}`}>{group.subject}</span><span className={`priority-badge priority-${group.priority}`}>{priorityLabel(group.priority)}</span><span className="status-pill">{group.status === 'completed' ? '已完成' : group.status === 'archived' ? '已归档' : '进行中'}</span><h3>{group.title}</h3></div><div className="group-actions"><button className="text-button" onClick={() => { setMoveDate(today); setMovingGroup(group) }}>移动未完成</button><button className="text-button" onClick={() => setEditing(group)}>编辑</button><button className="icon-button danger-icon" aria-label={`删除任务组${group.title}`} onClick={() => { const prepared = prepareTaskGroupDelete(group.id); onPrepared(prepared.state, prepared.event) }}><Trash2 size={17}/></button></div></div><div className="group-stats"><span>{done}/{items.length} 已完成</span><span>预计 {minutesText(planned)}</span><span>实际 {minutesText(actual)}</span><span>{linkedGoals.length ? `目标：${linkedGoals.map(goal => goal.title).join('、')}` : '未关联目标'}</span>{group.dailyMax && <span>每天最多 {group.dailyMax} 个</span>}</div><div className="progress-track"><i style={{width:`${items.length ? done/items.length*100 : 0}%`}}/></div>{items.length > 0 && <details className="group-members">
+          <summary>组内任务（{items.length}）</summary>
+          <ul>{items.map(task => <li key={task.id}><span>{task.title}</span><span>{task.status === 'done' ? '已完成' : task.scheduledDate ? fmtDate(task.scheduledDate) : '未安排'} · {minutesText(task.estimatedMinutes)}</span></li>)}</ul>
+        </details>}{(group.notes || group.sourceLabel) && <p className="group-note">{group.notes || group.sourceLabel}</p>}{durationSuggestion && <div className="duration-suggestion"><div><strong>发现用时校准机会</strong><span>当前 {durationSuggestion.currentEstimate} 分钟；最近 {durationSuggestion.sampleCount} 个有效样本平均 {Math.round(durationSuggestion.recentAverage)} 分钟，建议 {durationSuggestion.suggestedEstimate} 分钟。只会生成预览，不直接覆盖。</span></div><button className="secondary-button" onClick={() => { const prepared = prepareDurationChange(durationSuggestion); onPrepared(prepared.state, prepared.event) }}>查看时长调整方案</button></div>}</article> })}
         {!groups.length && <div className="empty-state"><CheckCircle2 size={30}/><h3>{state.taskGroups.filter(group => !group.hiddenStandalone).length ? '没有符合条件的任务组' : '计划还是空的'}</h3><p>{state.taskGroups.length ? '调整筛选条件。' : '新任务统一从“录入”添加，确认安排后会在这里管理。'}</p><button className="primary-button" onClick={onOpenIntake}>打开录入</button></div>}
       </section>
     </>}
@@ -2463,7 +2488,7 @@ function SettingsPage({ sessionUserId, sessionEmail, cloudMessage, onCloudUpload
   useEffect(() => { void listRecoverySnapshots(namespace).then(setRecoverySnapshots) }, [namespace, state.schemaVersion])
   const versionDiff = versionOpen ? previewPlanVersion(versionOpen.id) : undefined
   const exportJson=()=>downloadBlob(JSON.stringify(state,null,2),`study-plan-v0.8-${todayISO()}.json`,'application/json')
-  const exportCsv=()=>{const groups=new Map(state.taskGroups.map(group=>[group.id,group]));const rows=[['科目/类别','任务','计划日期','状态','预计分钟','实际分钟','进度','优先级','排期来源','用户意图']];for(const item of state.assignments){const group=groups.get(item.groupId);if(group)rows.push([group.subject,item.title,item.scheduledDate??'',item.status,String(item.estimatedMinutes),String(item.actualMinutes),String(item.progress),String(group.priority),item.scheduleSource,item.intentStrength])}downloadBlob('\ufeff'+rows.map(row=>row.map(csvEscape).join(',')).join('\n'),`study-plan-${todayISO()}.csv`,'text/csv;charset=utf-8')}
+  const exportCsv=()=>{const groups=new Map(state.taskGroups.map(group=>[group.id,group]));const rows=[['科目/类别','任务','计划日期','状态','预计分钟','实际分钟','进度','优先级','排期来源','用户意图']];for(const item of state.assignments){const group=taskCategory(groups,item);if(group)rows.push([group.subject,item.title,item.scheduledDate??'',item.status,String(item.estimatedMinutes),String(item.actualMinutes),String(item.progress),String(group.priority),item.scheduleSource,item.intentStrength])}downloadBlob('\ufeff'+rows.map(row=>row.map(csvEscape).join(',')).join('\n'),`study-plan-${todayISO()}.csv`,'text/csv;charset=utf-8')}
   const importJson=(file:File)=>{const reader=new FileReader();reader.onload=()=>{void(async()=>{try{const parsed=JSON.parse(String(reader.result)) as unknown;const validation=validateStateInput(parsed,'json');if(!validation.success||!validation.data){await preserveRecoverySnapshot(namespace,parsed,'invalid-data','json',validation.issues);setRecoverySnapshots(await listRecoverySnapshots(namespace));window.alert(`无法识别这个备份文件。\n\n${validation.issues.slice(0,4).join('\n')}`);return}const incomingVersion=Number(validation.data.schemaVersion??validation.data.version??0);if(incomingVersion<SCHEMA_VERSION)await preserveRecoverySnapshot(namespace,parsed,'before-migration','json');await preserveRecoverySnapshot(namespace,state,'before-replacement','json');setRecoverySnapshots(await listRecoverySnapshots(namespace));setReplacementPreview({label:`导入备份：${file.name}`,state:normalizeState(validation.data)})}catch{window.alert('无法识别这个备份文件。')}})()};reader.readAsText(file)}
   const login=async(kind:'in'|'up')=>{try{setAuthMessage('处理中……');await(kind==='in'?signIn(email,password):signUp(email,password));setAuthMessage(kind==='in'?'登录成功，正在恢复云端计划':'注册请求已提交，请检查邮箱。')}catch(error){setAuthMessage(error instanceof Error?error.message:'操作失败')}}
   const cloudUpload=async()=>{try{const timestamp=await onCloudUpload();setAuthMessage(`已同步：${new Date(timestamp).toLocaleString()}`)}catch(error){setAuthMessage(error instanceof Error?error.message:'同步失败')}}

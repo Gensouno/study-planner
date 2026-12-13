@@ -94,7 +94,7 @@ function assignmentsForGroup(taskGroup: TaskGroup): Assignment[] {
       createdAt: now, updatedAt: now, createdBy: 'template',
     }))
   }
-  const sourceQuantity = Math.max(1, taskGroup.sourceQuantity ?? taskGroup.quantity)
+  const sourceQuantity = Math.max(0, taskGroup.sourceQuantity ?? taskGroup.quantity)
   const splitMinutes = taskGroup.allowSplit && taskGroup.splitSessionMinutes && taskGroup.splitSessionMinutes < taskGroup.unitMinutes
     ? taskGroup.splitSessionMinutes
     : undefined
@@ -236,7 +236,7 @@ function normalizeGroup(raw: Partial<TaskGroup>, now: string): TaskGroup {
     id: raw.id ?? uid('group'), subject: String(raw.subject ?? '其他'), title,
     priority: ([0, 1, 2, 3, 5].includes(Number(raw.priority)) ? Number(raw.priority) : 1) as TaskGroup['priority'],
     quantity: Math.max(0, Math.round(Number(raw.quantity ?? 0))), sourceQuantity: raw.sourceQuantity ? Math.max(1, Math.round(Number(raw.sourceQuantity))) : undefined, unitMinutes: Math.max(1, Math.round(Number(raw.unitMinutes ?? 30))),
-    targetDate: String(raw.targetDate ?? ''), dueDate: String(raw.dueDate ?? raw.targetDate ?? ''), dailyMax: raw.dailyMax,
+    deadline: raw.deadline, targetDate: String(raw.targetDate ?? ''), dueDate: String(raw.dueDate ?? raw.targetDate ?? ''), dailyMax: raw.dailyMax,
     recurring: Boolean(raw.recurring), recurrenceStart: raw.recurrenceStart, recurrenceEnd: raw.recurrenceEnd,
     recurrenceWeekdays: Array.isArray(raw.recurrenceWeekdays) ? raw.recurrenceWeekdays.map(Number).filter(day => day >= 0 && day <= 6) : undefined,
     countInStats: raw.countInStats ?? true, hidden: raw.hidden, hiddenStandalone: raw.hiddenStandalone,
@@ -253,7 +253,7 @@ function normalizeGroup(raw: Partial<TaskGroup>, now: string): TaskGroup {
 function normalizeAssignment(raw: Partial<Assignment>, group: TaskGroup | undefined, now: string): Assignment {
   const index = Math.max(1, Math.round(Number(raw.index ?? 1)))
   const expected = group ? (group.quantity > 1 ? `${group.title} ${String(index).padStart(2, '0')}` : group.title) : String(raw.title ?? '未命名任务')
-  const estimate = Math.max(1, Math.round(Number(raw.estimatedMinutes ?? group?.unitMinutes ?? 30)))
+  const estimate = Math.max(0, Math.round(Number(raw.estimatedMinutes ?? group?.unitMinutes ?? 30)))
   const status = raw.status === 'done' || raw.status === 'partial' ? raw.status : 'todo'
   const timeEntries = Array.isArray(raw.timeEntries) ? raw.timeEntries.map(entry => ({
     ...entry,
@@ -280,6 +280,7 @@ function normalizeAssignment(raw: Partial<Assignment>, group: TaskGroup | undefi
         : []
   return {
     id: raw.id ?? uid('task'), groupId: String(raw.groupId ?? group?.id ?? ''), index, title: String(raw.title ?? expected),
+    subject: raw.subject, priority: raw.priority, deadline: raw.deadline, prerequisiteTaskIds: raw.prerequisiteTaskIds,
     scheduledDate: raw.scheduledDate, estimatedMinutes: estimate, actualMinutes: Math.max(0, Math.round(Number(raw.actualMinutes ?? 0))),
     progress: status === 'done' ? 100 : Math.min(99, Math.max(0, Math.round(Number(raw.progress ?? 0)))), status,
     locked: Boolean(raw.locked), completedAt: raw.completedAt, notes: raw.notes,
@@ -290,7 +291,7 @@ function normalizeAssignment(raw: Partial<Assignment>, group: TaskGroup | undefi
     previousDate: raw.previousDate, lastManualMoveAt: raw.lastManualMoveAt, remainingMinutes: raw.remainingMinutes,
     manuallyEstimated: raw.manuallyEstimated, titleCustomized: raw.titleCustomized ?? String(raw.title ?? expected) !== expected,
     durationCustomized: raw.durationCustomized ?? Boolean(raw.manuallyEstimated || estimate !== (group?.unitMinutes ?? estimate)),
-    standalone: raw.standalone ?? Boolean(group?.hiddenStandalone), createdAt: raw.createdAt ?? now, updatedAt: raw.updatedAt ?? now, createdBy: raw.createdBy ?? 'migration',
+    standalone: !raw.groupId || (raw.standalone ?? Boolean(group?.hiddenStandalone)), createdAt: raw.createdAt ?? now, updatedAt: raw.updatedAt ?? now, createdBy: raw.createdBy ?? 'migration',
     splitSourceIndex: raw.splitSourceIndex, splitPart: raw.splitPart, splitTotal: raw.splitTotal,
   }
 }
@@ -301,7 +302,7 @@ function normalizeIntakeTask(raw: Partial<IntakeTaskGroupDraft>, now: string): I
   const recurrenceEnd = raw.recurrenceEnd && recurrenceStart && raw.recurrenceEnd < recurrenceStart ? recurrenceStart : raw.recurrenceEnd
   return {
     id: raw.id ?? uid('intake-item'),
-    kind: raw.kind === 'single' ? 'single' : 'group',
+    kind: raw.kind === 'single' || raw.kind === 'goal' ? raw.kind : 'group',
     title: String(raw.title ?? '').trim(),
     subject: String(raw.subject ?? '其他'),
     priority: ([0, 1, 2, 3, 5].includes(Number(raw.priority)) ? Number(raw.priority) : 3) as IntakeTaskGroupDraft['priority'],
@@ -327,6 +328,8 @@ function normalizeIntakeTask(raw: Partial<IntakeTaskGroupDraft>, now: string): I
     prerequisiteGroupIds: Array.from(new Set((raw.prerequisiteGroupIds ?? []).map(String))),
     prerequisiteGroupTitles: Array.from(new Set((raw.prerequisiteGroupTitles ?? []).map(String).filter(Boolean))),
     numberingChoice: raw.numberingChoice,
+    parentGroupTitle: raw.parentGroupTitle,
+    emptyGroup: raw.emptyGroup,
     source: raw.source === 'paste' || raw.source === 'csv' || raw.source === 'xlsx' ? raw.source : 'manual',
     createdAt: raw.createdAt ?? now,
     updatedAt: raw.updatedAt ?? now,
@@ -360,8 +363,16 @@ function normalizeIntakeBatch(raw: Partial<IntakeBatch>, now: string): IntakeBat
 }
 
 function migrateLegacyGoals(raw: Partial<AppState>, groups: TaskGroup[], now: string): Goal[] {
-  const existing = Array.isArray(raw.goals) ? raw.goals : []
-  if (existing.length > 0) return existing.map(goal => ({ ...goal, priority: goal.priority ?? 3, linkedTaskGroupIds: Array.from(new Set(goal.linkedTaskGroupIds ?? [])), linkedAssignmentIds: Array.from(new Set(goal.linkedAssignmentIds ?? [])), completionConditions: goal.completionConditions ?? [], createdAt: goal.createdAt ?? now, updatedAt: goal.updatedAt ?? now }))
+  // 现代计划中的空目标列表是有效状态，不能从旧排期字段再生成目标。
+  if (Array.isArray(raw.goals) && (raw.goals.length || (raw.schemaVersion ?? raw.version ?? 0) >= 8)) {
+    return raw.goals.map(goal => ({
+      ...goal, latestDate: goal.latestDate ?? '', priority: goal.priority ?? 3,
+      linkedTaskGroupIds: Array.from(new Set(goal.linkedTaskGroupIds ?? [])),
+      linkedAssignmentIds: Array.from(new Set(goal.linkedAssignmentIds ?? [])),
+      completionConditions: goal.completionConditions ?? [],
+      createdAt: goal.createdAt ?? now, updatedAt: goal.updatedAt ?? now,
+    }))
+  }
   const goals: Goal[] = []
   const coreDate = raw.settings?.coreTargetDate
   const chemistryDate = raw.settings?.chemistryTargetDate
@@ -380,7 +391,7 @@ function migrateLegacyGoals(raw: Partial<AppState>, groups: TaskGroup[], now: st
 }
 
 function migrateConstraints(raw: Partial<AppState>, now: string): CalendarConstraint[] {
-  if (Array.isArray(raw.calendarConstraints) && raw.calendarConstraints.length) return raw.calendarConstraints.map(item => ({ ...item, endDate: item.endDate || item.startDate, protected: Boolean(item.protected), createdAt: item.createdAt ?? now, updatedAt: item.updatedAt ?? now }))
+  if (Array.isArray(raw.calendarConstraints) && (raw.calendarConstraints.length || (raw.schemaVersion ?? raw.version ?? 0) >= 8)) return raw.calendarConstraints.map(item => ({ ...item, endDate: item.endDate || item.startDate, protected: Boolean(item.protected), createdAt: item.createdAt ?? now, updatedAt: item.updatedAt ?? now }))
   const result: CalendarConstraint[] = []
   for (const config of Object.values(raw.dayConfigs ?? {})) {
     if (!config?.userSet) continue
@@ -401,15 +412,12 @@ export function normalizeState(rawInput: AppState): AppState {
   let taskGroups = (raw.taskGroups ?? []).map(item => normalizeGroup(item, now))
   const groupById = new Map(taskGroups.map(item => [item.id, item]))
   let assignments = (raw.assignments ?? []).map(item => normalizeAssignment(item, groupById.get(item.groupId), now))
-  // 清理无依赖的孤立隐藏组；有历史或任务依赖的组继续保留。
-  const usedGroupIds = new Set(assignments.map(item => item.groupId))
-  taskGroups = taskGroups.filter(item => !item.hiddenStandalone || usedGroupIds.has(item.id))
   taskGroups = taskGroups.map(item => ({ ...item, quantity: assignments.filter(task => task.groupId === item.id).length }))
   const validGroupIds = new Set(taskGroups.map(item => item.id))
   taskGroups = taskGroups.map(item => ({ ...item, prerequisiteGroupIds: (item.prerequisiteGroupIds ?? []).filter(id => id !== item.id && validGroupIds.has(id)) }))
-  assignments = assignments.filter(item => validGroupIds.has(item.groupId))
+  assignments = assignments.filter(item => !item.groupId || validGroupIds.has(item.groupId))
   const goals = migrateLegacyGoals(raw, taskGroups, now)
-    .map(goal => ({ ...goal, desiredDate: goal.desiredDate && goal.desiredDate > goal.latestDate ? goal.latestDate : goal.desiredDate, linkedTaskGroupIds: goal.linkedTaskGroupIds.filter(id => validGroupIds.has(id)), linkedAssignmentIds: goal.linkedAssignmentIds.filter(id => assignments.some(item => item.id === id)), completionConditions: goal.completionConditions.filter(item => validGroupIds.has(item.groupId)) }))
+    .map(goal => ({ ...goal, desiredDate: goal.latestDate && goal.desiredDate && goal.desiredDate > goal.latestDate ? goal.latestDate : goal.desiredDate, linkedTaskGroupIds: goal.linkedTaskGroupIds.filter(id => validGroupIds.has(id)), linkedAssignmentIds: goal.linkedAssignmentIds.filter(id => assignments.some(item => item.id === id)), completionConditions: goal.completionConditions.filter(item => validGroupIds.has(item.groupId)) }))
   const dayConfigs = { ...(raw.dayConfigs ?? {}) }
   for (const date of dateRange(settings.startDate, settings.endDate)) {
     const existing = dayConfigs[date]
@@ -425,7 +433,7 @@ export function normalizeState(rawInput: AppState): AppState {
       id: item.id ?? uid('baseline'), date: item.date, capturedAt: item.capturedAt ?? now,
       assignments: item.assignments.map(assignment => ({
         assignmentId: String(assignment.assignmentId), groupId: String(assignment.groupId), title: String(assignment.title),
-        estimatedMinutes: Math.max(1, Math.round(Number(assignment.estimatedMinutes ?? 0))),
+        estimatedMinutes: Math.max(0, Math.round(Number(assignment.estimatedMinutes ?? 0))),
         statusAtCapture: (assignment.statusAtCapture === 'done' || assignment.statusAtCapture === 'partial' ? assignment.statusAtCapture : assignment.statusAtCapture === 'todo' ? 'todo' : undefined) as Assignment['status'] | undefined,
         progressAtCapture: assignment.progressAtCapture === undefined ? undefined : Math.max(0, Math.min(100, Math.round(Number(assignment.progressAtCapture)))),
       })),

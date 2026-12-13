@@ -1,0 +1,90 @@
+.lp-shell { --muted: #64748b; }
+[data-theme="dark"] .lp-shell { --muted: #a7b6cd; }
+.lp-actions, .lp-overview, .lp-metrics, .lp-tabs, .lp-task-title, .lp-meta, .lp-month-head, .lp-notice, .lp-backup {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.lp-overview, .lp-agenda, .lp-month, .lp-settings section, .lp-notice {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 17px;
+}
+.lp-overview, .lp-month-head, .lp-backup { justify-content: space-between; }
+.lp-overview { padding: 24px; gap: 24px; }
+.lp-date { font-size: 21px; font-weight: 650; position: relative; }
+.lp-date input { opacity: 0; position: absolute; inset: 0; width: 100%; cursor: pointer; }
+.lp-date:focus-within { outline: 2px solid var(--primary); }
+.lp-metrics { gap: 0; }
+.lp-metrics div { padding-inline: 24px; display: grid; gap: 5px; border-left: 1px solid var(--line); }
+.lp-metrics div:first-child { border: 0; padding-left: 0; }
+.lp-metrics div:last-child { padding-right: 0; }
+.lp-metrics span, .lp-meta, .lp-month small, .lp-backup small { color: var(--muted); font-size: 13px; }
+.lp-metrics strong { font-size: 19px; font-variant-numeric: tabular-nums; }
+.lp-tabs { margin: 24px 0 14px; gap: 6px; }
+.lp-tabs button, .lp-task-title button, .lp-month button {
+  color: inherit; border: 0; background: transparent; padding: 0; text-align: left;
+}
+.lp-tabs button { padding: 9px 13px; border-radius: 10px; font-size: 15px; color: var(--muted); }
+.lp-tabs span { margin-left: 4px; font-size: 13px; }
+.lp-tabs button[aria-pressed="true"], .lp-tabs button:hover { color: var(--primary); background: var(--primary-soft); font-weight: 600; }
+.lp-agenda > article { padding: 21px 24px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 16px; }
+.lp-agenda > article + article { border-top: 1px solid var(--line); }
+.lp-agenda .empty-state { border: 0; }
+.lp-agenda .lp-actions { align-self: center; }
+.lp-check { width: 25px; height: 25px; display: grid; place-content: center; border-radius: 50%; background: var(--surface); border: 1.5px solid #afbdce; color: white; }
+.lp-check:hover { border-color: var(--primary); background: var(--primary-soft); }
+.lp-done .lp-check { background: var(--success); border-color: var(--success); }
+.lp-done .lp-task-title button { text-decoration: line-through; color: var(--muted); }
+.lp-task-title button { font-weight: 620; font-size: 16px; line-height: 1.55; overflow-wrap: anywhere; }
+.lp-task-title button:hover { color: var(--primary); }
+.lp-task-title .subject-pill { color: var(--primary); background: var(--primary-soft); font-weight: 500; }
+.lp-meta { margin-top: 8px; gap: 6px 14px; }
+.lp-meta b, .lp-notes a { color: var(--primary); }
+.lp-late { color: var(--warning); }
+.lp-notes { font-size: 14px; margin-top: 12px; line-height: 1.65; overflow-wrap: anywhere; }
+.lp-notes summary { list-style: none; cursor: pointer; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-notes summary::before { content: '›'; display: inline-block; margin-right: 7px; font-weight: 700; }
+.lp-notes summary::-webkit-details-marker { display: none; }
+.lp-notes[open] summary { font-size: 0; }
+.lp-notes[open] summary::before { content: '收起备注'; font-size: 13px; color: var(--primary); }
+.lp-notes div { white-space: pre-line; margin-top: 6px; }
+.lp-month-head { margin-bottom: 18px; }
+.lp-month-head h2, .lp-settings h2 { font-size: 19px; margin: 0; }
+.lp-month { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); overflow: hidden; }
+.lp-month > strong { background: var(--surface-2); color: var(--muted); font-size: 13px; text-align: center; padding: 12px 0; }
+.lp-month > div { min-height: 125px; border-top: 1px solid var(--line); border-right: 1px solid var(--line); padding: 7px; display: flex; flex-direction: column; gap: 4px; }
+.lp-month > div:nth-child(7n) { border-right: 0; }
+.lp-month .outside { background: var(--surface-2); color: var(--muted); }
+.lp-month .lp-day { display: flex; align-items: center; justify-content: space-between; margin-bottom: 3px; }
+.lp-day b { font-size: 14px; display: grid; place-items: center; width: 26px; aspect-ratio: 1; border-radius: 50%; }
+.lp-month .current b, .lp-day:hover b { background: var(--primary); color: white; }
+.lp-month .lp-chip, .lp-month .lp-more { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--primary); }
+.lp-month .lp-chip { background: var(--primary-soft); border-radius: 5px; padding: 4px 6px; }
+.lp-month .lp-chip.done { text-decoration: line-through; color: var(--muted); background: var(--surface-2); }
+.lp-month > div > small { margin-top: auto; padding-top: 6px; font-size: 11px; }
+.lp-start { margin: 15vh auto; max-width: 780px; padding: 16px; }
+.lp-notice { padding: 18px; margin-bottom: 20px; border-color: var(--warning); }
+.lp-notice > div { flex: 1 1 270px; }
+.lp-notice p, .lp-settings p { color: var(--muted); font-size: 14px; line-height: 1.65; overflow-wrap: anywhere; }
+.lp-notice p { margin: 4px 0 0; }
+.lp-settings section { padding: 24px; margin-bottom: 18px; }
+.lp-settings .lp-actions { align-items: end; margin-top: 20px; }
+.lp-backup { padding-block: 12px; border-bottom: 1px solid var(--line); }
+.lp-backup small { display: block; margin-top: 5px; }
+.lp-status { color: var(--muted); font-size: 13px; margin-right: 5px; }
+@media(max-width: 760px) {
+  .lp-status { display: none; }
+  .lp-done .lp-actions { justify-self: end; }
+  .lp-shell .lp-top { flex-wrap: nowrap; gap: 5px; }
+  .lp-shell .lp-top button { width: 36px; height: 36px; padding: 0; }
+  .lp-shell .lp-top span, .lp-shell .page-heading span { display: none; }
+  .lp-overview { padding: 15px; gap: 18px; }
+  .lp-date { font-size: 18px; }
+  .lp-metrics { flex: 1 0 100%; justify-content: space-between; }
+  .lp-metrics strong { font-size: 15px; }
+  .lp-metrics div { padding-inline: 9px; border: 0; }
+  .lp-tabs { gap: 3px; }
+  .lp-tabs button { padding: 7px; font-size: 13px; }
+  .lp-agenda > article { padding: 16px 12px; grid-template-columns: auto minmax(0, 1fr); gap: 11px; }
+  .lp-agenda .lp-actions { grid-column: 2; justify-content: space-between; }
+  .lp-month > div { padding: 5px 2px; min-height: 72px; align-items: center; }
+  .lp-month .lp-day { flex-direction: column; gap: 7px; width: 100%; height: 100%; }
+  .lp-month .lp-chip, .lp-month .lp-more, .lp-month > div > small { display: none; }
+}

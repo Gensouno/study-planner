@@ -5,6 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "build:offline": "vite build --mode local-offline",
+    "local": "vite --mode local-api --host 127.0.0.1 --port 5186 --strictPort",
+    "plan": "node scripts/plan.mjs",
     "typecheck": "tsc -p tsconfig.check.json --pretty false",
     "build": "tsc -b && vite build",
     "preview": "vite preview",

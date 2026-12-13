@@ -1,6 +1,8 @@
 node_modules/
 node_modules.bak/
 dist/
+dist-local-offline/
+.launchd/
 .env
 .env.*
 !.env.example

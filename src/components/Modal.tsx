@@ -2,6 +2,7 @@ import { Children, cloneElement, isValidElement, useEffect, useRef, type ReactEl
 import { X } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { lockPageScroll } from '../lib/scroll-lock'
+import { Backdrop } from './Backdrop'
 
 type ChildElement = ReactElement<{ children?: ReactNode; className?: string }>
 
@@ -32,7 +33,24 @@ function splitTrailingModalActions(node: ReactNode): { content: ReactNode; actio
   return { content: node }
 }
 
-export function Modal({ open, title, children, footer, onClose, wide = false, mobileSheet = false, mobileFullscreen = false, className = '' }: { open: boolean; title: string; children: ReactNode; footer?: ReactNode; onClose: () => void; wide?: boolean; mobileSheet?: boolean; mobileFullscreen?: boolean; className?: string }) {
+type ModalProps = {
+  open: boolean
+  title: string
+  subtitle?: string
+  closeLabel?: string
+  children: ReactNode
+  footer?: ReactNode
+  onClose: () => void
+  wide?: boolean
+  mobileSheet?: boolean
+  mobileFullscreen?: boolean
+  className?: string
+}
+
+export function Modal({
+  open, title, subtitle, closeLabel = '关闭', children, footer, onClose,
+  wide = false, mobileSheet = false, mobileFullscreen = false, className = '',
+}: ModalProps) {
   const titleIdRef = useRef<string>()
   const dialogRef = useRef<HTMLElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
@@ -48,7 +66,7 @@ export function Modal({ open, title, children, footer, onClose, wide = false, mo
     const previousScrollX = window.scrollX
     const previousScrollY = window.scrollY
     const anchorFullscreenToViewport = mobileFullscreen && window.innerWidth <= 760
-    // 滚动锁使用引用计数：多个弹窗/抽屉叠开、或乱序关闭时也不会把 body 锁死
+    // 滚动锁使用引用计数：多个弹窗叠开、或乱序关闭时也不会把 body 锁死
     //（iOS 不会因 body overflow 锁滚动，桌面 Chrome/Edge 会，故统一由 helper 管理）。
     const unlockPageScroll = lockPageScroll()
 
@@ -65,12 +83,15 @@ export function Modal({ open, title, children, footer, onClose, wide = false, mo
       ;(focusable ?? dialogRef.current)?.focus({ preventScroll: true })
     })
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || (event.key !== 'Escape' && event.key !== 'Tab')) return
+      // 弹窗按打开顺序挂到 body；只让最上层响应键盘，保留下层预览。
+      const stack = document.querySelectorAll('.modal-backdrop > .modal-card')
+      if (!dialogRef.current || dialogRef.current !== stack[stack.length - 1]) return
       if (event.key === 'Escape') {
         event.preventDefault()
         onCloseRef.current()
         return
       }
-      if (event.key !== 'Tab' || !dialogRef.current) return
       const focusable = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(focusableSelector))
       if (!focusable.length) {
         event.preventDefault()
@@ -119,16 +140,20 @@ export function Modal({ open, title, children, footer, onClose, wide = false, mo
 
   const extracted = footer ? { content: children, actions: undefined } : splitTrailingModalActions(children)
   const effectiveFooter = footer ?? extracted.actions
+  const heading = <h2 id={titleId}>{title}</h2>
 
   return createPortal(
-    <div className="modal-backdrop">
+    <Backdrop className="modal-backdrop" onClose={onClose}>
       <section ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby={titleId} className={`modal-card ${wide ? 'modal-wide' : ''} ${mobileSheet ? 'modal-mobile-sheet' : ''} ${mobileFullscreen ? 'modal-mobile-fullscreen' : ''} ${effectiveFooter ? 'modal-with-footer' : ''} ${className}`.trim()} onMouseDown={e => e.stopPropagation()}>
-        <header className="modal-header"><h2 id={titleId}>{title}</h2><button className="icon-button" onClick={onClose} aria-label="关闭"><X size={20} /></button></header>
+        <header className="modal-header">
+          {subtitle ? <div>{heading}<p className="modal-subtitle">{subtitle}</p></div> : heading}
+          <button className="icon-button" onClick={onClose} aria-label={closeLabel}><X size={20} /></button>
+        </header>
         <div className="tutorial-modal-coachmark-slot" aria-live="polite"/>
         <div ref={bodyRef} className="modal-body">{extracted.content}</div>
         {effectiveFooter && <footer className="modal-footer">{effectiveFooter}</footer>}
       </section>
-    </div>,
+    </Backdrop>,
     document.body,
   )
 }

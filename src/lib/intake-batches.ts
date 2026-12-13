@@ -24,7 +24,7 @@ export function appendIntakeDraft(
   source: Exclude<IntakeBatchSource, 'mixed'>,
   now: string,
   id = uid('intake-item'),
-  kind: IntakeItemKind = 'group',
+  kind: IntakeItemKind = draft.kind ?? 'group',
 ): IntakeTaskGroupDraft {
   const item: IntakeTaskGroupDraft = {
     ...structuredClone(draft),

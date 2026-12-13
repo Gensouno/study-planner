@@ -1,4 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { localTables, useLocalPlanApi } from './lib/use-local-plan-api'
+import { parseLocalPlanBatch, prepareLocalPlanBatch } from './lib/local-plan-batch'
 import type {
   AppSettings, AppState, Assignment, CalendarConstraint, CreateResult, DayConfig, DurationSuggestion, Goal, GoalDraft,
   IntakeBatch, IntakeBatchSource, IntakeTaskGroupDraft, NewTaskDraft, PlanChangeEvent, PlanVersion, ReplanHistoryEntry,
@@ -16,9 +18,8 @@ import { cloneActiveState, hydratePortableState } from './lib/state'
 import { createPlanVersion, createVersionFromProposal, previewVersionDiff, restoreSnapshotState, restoreVersionState, type VersionDiffSummary } from './lib/versions'
 import { dateRange, getCapacity, timestampForDate, todayISO } from './lib/date'
 import { appendIntakeDraft, createIntakeBatchRecord } from './lib/intake-batches'
-import { splitSessionCount } from './lib/intake'
+import { prepareBatch, taskGroupFromDraft } from './lib/prepare-intake'
 import { TUTORIAL_NAMESPACE, readTutorialSession, tutorialAllowsCommit } from './lib/tutorial'
-import { dependencyCycleLabels } from './lib/dependencies'
 import { addInferredCompletionEntry, appendStatusEvent, isInferredTimeEntry, timeEntryDate } from './lib/execution'
 
 type Recipe = (draft: AppState) => void
@@ -33,6 +34,8 @@ interface AppContextValue {
   canUndo: boolean
   commit: (recipe: Recipe, options?: { history?: boolean; markGuestModified?: boolean; tutorialAction?: string; tutorialTargetId?: string }) => void
   replaceState: (state: AppState, history?: boolean) => void
+  tables: ReturnType<typeof useLocalPlanApi>
+  applyLocalBatch: (body: unknown) => void
   loadDataSpace: (namespace: string, fallback?: AppState) => Promise<AppState>
   setDataSpace: (namespace: string, state: AppState, history?: boolean) => Promise<void>
   clearDataSpace: (namespace: string) => Promise<void>
@@ -60,6 +63,7 @@ interface AppContextValue {
   duplicateIntakeBatch: (batchId: string) => string
   updateIntakeBatch: (id: string, patch: Partial<Pick<IntakeBatch, 'name' | 'status' | 'lastEditedItemId' | 'formDraft'>>) => void
   addIntakeSingleTask: (batchId: string, draft: NewTaskDraft) => string
+  importIntakeDrafts: (batchId: string, drafts: TaskGroupDraft[], source: 'csv' | 'xlsx' | 'paste') => void
   addIntakeTaskGroup: (batchId: string, draft: TaskGroupDraft, source?: Exclude<IntakeBatchSource, 'mixed'>) => string
   updateIntakeSingleTask: (batchId: string, itemId: string, draft: NewTaskDraft) => void
   updateIntakeTaskGroup: (batchId: string, itemId: string, draft: TaskGroupDraft) => void
@@ -147,23 +151,6 @@ function automaticTitle(group: TaskGroup, index: number) {
   return group.quantity > 1 ? `${group.title} ${String(index).padStart(2, '0')}` : group.title
 }
 
-function taskGroupFromDraft(draft: TaskGroupDraft, state: AppState, now: string): TaskGroup {
-  const recurring = Boolean(draft.recurring)
-  const recurrenceStart = recurring ? (draft.recurrenceStart ?? state.settings.startDate) : undefined
-  const recurrenceEnd = recurring ? (draft.recurrenceEnd ?? state.settings.endDate) : undefined
-  return {
-    id: uid('group'), subject: draft.subject, title: draft.title.trim() || '未命名任务组', priority: draft.priority,
-    quantity: splitSessionCount(draft), sourceQuantity: Math.max(1, Math.round(draft.quantity)), unitMinutes: Math.max(1, Math.round(draft.unitMinutes)),
-    targetDate: state.settings.endDate, dueDate: state.settings.endDate, dailyMax: draft.dailyMax,
-    recurring, recurrenceStart, recurrenceEnd,
-    recurrenceWeekdays: recurring ? Array.from(new Set(draft.recurrenceWeekdays ?? [])).sort() : undefined,
-    countInStats: draft.countInStats, activityType: recurring ? 'recurring' : draft.activityType,
-    highIntensity: draft.highIntensity, allowSplit: !recurring && Boolean(draft.allowSplit),
-    splitSessionMinutes: !recurring && draft.allowSplit ? draft.splitSessionMinutes : undefined,
-    prerequisiteGroupIds: !recurring ? Array.from(new Set(draft.prerequisiteGroupIds ?? [])) : [],
-    notes: draft.notes, status: 'active', createdAt: now, updatedAt: now,
-  }
-}
 
 function taskGroupDraftFromSingleTask(draft: NewTaskDraft): TaskGroupDraft {
   return {
@@ -183,27 +170,7 @@ function taskGroupDraftFromSingleTask(draft: NewTaskDraft): TaskGroupDraft {
   }
 }
 
-function taskGroupFromIntakeDraft(draft: IntakeTaskGroupDraft, state: AppState, now: string): TaskGroup {
-  const group = taskGroupFromDraft(draft, state, now)
-  if (draft.kind !== 'single') return group
-  return {
-    ...group,
-    quantity: 1,
-    sourceQuantity: 1,
-    dailyMax: undefined,
-    recurring: false,
-    recurrenceStart: undefined,
-    recurrenceEnd: undefined,
-    recurrenceWeekdays: undefined,
-    hidden: true,
-    hiddenStandalone: true,
-    activityType: 'normal',
-    highIntensity: false,
-    allowSplit: false,
-    splitSessionMinutes: undefined,
-    prerequisiteGroupIds: [],
-  }
-}
+
 
 function classifyGoalChange(before: AppState, after: AppState, existing: Goal | undefined, nextGoal: Goal): PlanChangeEvent['type'] {
   if (!existing) return 'goal-tightening'
@@ -232,7 +199,7 @@ function classifyGoalChange(before: AppState, after: AppState, existing: Goal | 
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<AppState>(buildInitialState)
+  const [state, setState] = useState<AppState>(localTables ? buildBlankState : buildInitialState)
   const [namespace, setNamespace] = useState('guest')
   const [ready, setReady] = useState(false)
   const [loadedFromStorage, setLoadedFromStorage] = useState(false)
@@ -244,7 +211,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
   stateRef.current = state
   namespaceRef.current = namespace
 
+  // Tutorial data has its own IndexedDB namespace. Keep taking table
+  // updates in the background, but never publish tutorial writes to disk.
+  const sharedPlan = useRef<AppState>()
+  const usingTables = () => localTables && namespaceRef.current === 'guest'
+  const adoptTables = useCallback((next: AppState) => {
+    sharedPlan.current = next
+    if (!usingTables()) return
+    history.current = []
+    stateRef.current = next
+    setState(next)
+    setLoadedFromStorage(true)
+    setReady(true)
+  }, [])
+  const tables = useLocalPlanApi(adoptTables)
+  const editTables = tables.edit
+  const publishEdit = useCallback((next: AppState, remember = true) => {
+    const previous = stateRef.current
+    if (next === previous) return
+    if (remember) history.current = [...history.current.slice(-29), previous]
+    editTables(next)
+    sharedPlan.current = next
+    stateRef.current = next
+    setState(next)
+  }, [editTables])
+
   useEffect(() => {
+    if (localTables) return
     let mounted = true
     loadLocalState('guest').then(saved => {
       if (mounted && saved?.version) {
@@ -256,6 +249,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
+    if (localTables) return
     const currentAssignments = new Map(state.assignments.map(item => [item.id, { groupId: item.groupId, scheduledDate: item.scheduledDate }]))
     const previous = previousScheduleRef.current
     previousScheduleRef.current = { namespace, assignments: currentAssignments }
@@ -285,13 +279,24 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [state.assignments, namespace, ready])
 
   useEffect(() => {
-    if (!ready) return
+    if ((localTables && namespace === 'guest') || !ready) return
     const handle = window.setTimeout(() => { void saveLocalState(namespace, state).catch(() => undefined) }, 180)
     return () => window.clearTimeout(handle)
   }, [state, namespace, ready])
 
+  // The original dialogs also commit prepared proposals, reviews and
+  // version restores. Route these through the same journal as check-ins;
+  // React updater functions must not perform disk I/O under StrictMode.
+  const applyTransition = useCallback((transition: (previous: AppState) => AppState) => {
+    if (!usingTables()) return setState(transition)
+    const previous = stateRef.current
+    const next = transition(previous)
+    if (next === previous) return
+    publishEdit({ ...next, dataRevision: Math.max((previous.dataRevision ?? 0) + 1, next.dataRevision ?? 0) }, false)
+  }, [publishEdit])
+
   const replaceState = useCallback((nextInput: AppState, pushHistory = true) => {
-    setState(previous => {
+    applyTransition(previous => {
       if (namespaceRef.current === TUTORIAL_NAMESPACE && !tutorialAllowsCommit(readTutorialSession())) return previous
       if (pushHistory) history.current = [...history.current.slice(-29), previous]
       const next = normalizeState(nextInput)
@@ -300,12 +305,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (namespaceRef.current === 'guest') next.guestModified = true
       return next
     })
-  }, [])
+  }, [applyTransition])
 
   const commit = useCallback((recipe: Recipe, options?: { history?: boolean; markGuestModified?: boolean; tutorialAction?: string; tutorialTargetId?: string }) => {
-    setState(previous => {
-      if (namespaceRef.current === TUTORIAL_NAMESPACE && !tutorialAllowsCommit(readTutorialSession(), options?.tutorialAction, options?.tutorialTargetId)) return previous
-      if (options?.history !== false) history.current = [...history.current.slice(-29), previous]
+    function mutate(previous: AppState) {
       let next = cloneForMutation(previous)
       recipe(next)
       next.dataRevision = (previous.dataRevision ?? 1) + 1
@@ -313,36 +316,78 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if ((options?.markGuestModified ?? true) && namespaceRef.current === 'guest') next.guestModified = true
       next = updateGoalAndGroupLifecycle(next)
       return next
+    }
+    if (usingTables()) return publishEdit(mutate(stateRef.current), options?.history !== false)
+    setState(previous => {
+      if (namespaceRef.current === TUTORIAL_NAMESPACE && !tutorialAllowsCommit(readTutorialSession(), options?.tutorialAction, options?.tutorialTargetId)) return previous
+      if (options?.history !== false) history.current = [...history.current.slice(-29), previous]
+      return mutate(previous)
     })
-  }, [])
+  }, [publishEdit])
+
+  const applyLocalBatch = useCallback((body: unknown) => {
+    const parsed = parseLocalPlanBatch({ ...(body as object), revision: 'local-form' })
+    if (!parsed.success) {
+      const first = parsed.error.issues[0]
+      throw new Error(`请检查 ${first.path.join('.')}：${first.message}`)
+    }
+    const { next } = prepareLocalPlanBatch(stateRef.current, parsed.data)
+    publishEdit(next)
+  }, [publishEdit])
 
   const loadDataSpace = useCallback(async (nextNamespace: string, fallback?: AppState) => {
+    if (localTables && nextNamespace === 'guest') {
+      const next = sharedPlan.current
+      if (!next) throw new Error('尚未读取本地表格。')
+      namespaceRef.current = nextNamespace
+      setNamespace(nextNamespace)
+      adoptTables(next)
+      return next
+    }
     const saved = await loadLocalState(nextNamespace)
     const next = normalizeState(saved ?? fallback ?? (nextNamespace === 'guest' ? buildGuestDemoState() : buildBlankState()))
     history.current = []
+    namespaceRef.current = nextNamespace
+    stateRef.current = next
     setNamespace(nextNamespace)
     setLoadedFromStorage(Boolean(saved))
     setState(next)
     return next
-  }, [])
+  }, [adoptTables])
 
   const setDataSpace = useCallback(async (nextNamespace: string, nextInput: AppState, pushHistory = false) => {
+    if (localTables && nextNamespace === 'guest') {
+      // Returning from a tutorial must not load a demo over the shared plan.
+      if (!usingTables()) await loadDataSpace('guest')
+      return
+    }
     const next = normalizeState(nextInput)
     if (pushHistory) history.current = [...history.current.slice(-29), stateRef.current]
     else history.current = []
+    namespaceRef.current = nextNamespace
+    stateRef.current = next
     setNamespace(nextNamespace)
     setLoadedFromStorage(true)
     setState(next)
     await saveLocalState(nextNamespace, next)
-  }, [])
+  }, [loadDataSpace])
 
   const clearDataSpace = useCallback(async (targetNamespace: string) => clearLocalState(targetNamespace), [])
 
   const undo = useCallback(() => {
     if (namespaceRef.current === TUTORIAL_NAMESPACE && !tutorialAllowsCommit(readTutorialSession())) return
     const previous = history.current.pop()
-    if (previous) setState(previous)
-  }, [])
+    if (!previous) return
+    if (usingTables()) {
+      const current = stateRef.current
+      if (current.timer.assignmentId && !previous.assignments.some(t => t.id === current.timer.assignmentId)) {
+        history.current.push(previous)
+        window.alert('请先结束计时，再撤销新增任务。')
+        return
+      }
+      publishEdit({ ...previous, timer: current.timer, updatedAt: nowISO(), dataRevision: (current.dataRevision ?? 0) + 1 }, false)
+    } else setState(previous)
+  }, [publishEdit])
 
   const updateSettings = useCallback((patch: Partial<AppSettings>) => commit(draft => {
     draft.settings = {
@@ -562,7 +607,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return { state: updateGoalAndGroupLifecycle(next), event }
   }, [])
 
-  const deleteTaskGroup = useCallback((id: string) => setState(previous => {
+  const deleteTaskGroup = useCallback((id: string) => applyTransition(previous => {
     if (guidedTutorialMutationBlocked(namespaceRef.current)) return previous
     if (namespaceRef.current === TUTORIAL_NAMESPACE && !tutorialAllowsCommit(readTutorialSession())) return previous
     const group = previous.taskGroups.find(item => item.id === id)
@@ -579,7 +624,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     next.updatedAt = nowISO()
     if (namespaceRef.current === 'guest') next.guestModified = true
     return updateGoalAndGroupLifecycle(next)
-  }), [])
+  }), [applyTransition])
 
   const prepareAssignmentDelete = useCallback((id: string): PrepareStateResult => {
     const before = stateRef.current
@@ -617,7 +662,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return { state: updateGoalAndGroupLifecycle(next), event }
   }, [])
 
-  const removeAssignment = useCallback((id: string) => setState(previous => {
+  const removeAssignment = useCallback((id: string) => applyTransition(previous => {
     if (guidedTutorialMutationBlocked(namespaceRef.current)) return previous
     if (namespaceRef.current === TUTORIAL_NAMESPACE && !tutorialAllowsCommit(readTutorialSession())) return previous
     const target = previous.assignments.find(item => item.id === id)
@@ -641,7 +686,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     next.updatedAt = nowISO()
     if (namespaceRef.current === 'guest') next.guestModified = true
     return updateGoalAndGroupLifecycle(next)
-  }), [])
+  }), [applyTransition])
 
   const prepareAssignmentGroupChange = useCallback((id: string, groupId: string, options: { adoptDefaultDuration: boolean; numberingChoice: 'preserve' | 'number-all' }): PrepareStateResult => {
     const before = stateRef.current
@@ -657,6 +702,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const newGoalIds = next.goals.filter(goal => goal.linkedAssignmentIds.includes(id) || goal.linkedTaskGroupIds.includes(groupId) || goal.completionConditions.some(condition => condition.groupId === groupId)).map(goal => goal.id)
 
     assignment.groupId = groupId
+    assignment.subject = newGroup.subject
     assignment.standalone = Boolean(newGroup.hiddenStandalone)
     const canAdopt = assignment.status === 'todo' && assignment.progress === 0 && assignment.actualMinutes === 0 && (assignment.timeEntries?.length ?? 0) === 0 && next.timer.assignmentId !== assignment.id
     if (options.adoptDefaultDuration && canAdopt) {
@@ -713,19 +759,22 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const now = nowISO()
     let group = draft.groupId ? next.taskGroups.find(item => item.id === draft.groupId) : undefined
     const createdGroupIds: string[] = []
+    const independent = usingTables() && (!group || draft.standalone)
     if (!group || draft.standalone) {
       group = {
-        id: uid('group'), subject: draft.subject?.trim() || '其他', title: draft.title.trim() || '未命名任务', priority: draft.priority ?? 3, quantity: 0,
+        id: independent ? '' : uid('group'), subject: draft.subject?.trim() || '其他', title: draft.title.trim() || '未命名任务', priority: draft.priority ?? 3, quantity: 0,
         unitMinutes: Math.max(1, Math.round(draft.estimatedMinutes)), targetDate: next.settings.endDate, dueDate: next.settings.endDate,
         countInStats: true, hidden: true, hiddenStandalone: true, activityType: 'normal', highIntensity: false,
         status: 'active', createdAt: now, updatedAt: now,
       }
-      next.taskGroups.push(group)
-      createdGroupIds.push(group.id)
+      if (!independent) {
+        next.taskGroups.push(group)
+        createdGroupIds.push(group.id)
+      }
     }
     const existing = next.assignments.filter(item => item.groupId === group!.id).sort((a, b) => a.index - b.index)
-    const index = existing.length + 1
-    const numberAll = existing.length === 1 && draft.numberingChoice === 'number-all'
+    const index = independent ? (existing.at(-1)?.index ?? 0) + 1 : existing.length + 1
+    const numberAll = !independent && existing.length === 1 && draft.numberingChoice === 'number-all'
     if (numberAll && !existing[0].titleCustomized) {
       existing[0].index = 1
       existing[0].title = `${group.title} 01`
@@ -738,6 +787,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const preferDate = draft.schedulingIntent === 'prefer-date' || lockDate
     const assignment: Assignment = {
       id: uid('task'), groupId: group.id, index, title: requestedTitle,
+      subject: group.subject, priority: independent ? group.priority : undefined, prerequisiteTaskIds: [],
       titleCustomized: requestedTitle !== defaultTitle, scheduledDate: preferDate ? draft.date : undefined,
       estimatedMinutes: Math.max(1, Math.round(draft.estimatedMinutes || group.unitMinutes)),
       durationCustomized: Math.round(draft.estimatedMinutes) !== group.unitMinutes,
@@ -753,7 +803,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const event = planEvent({
       type: 'new-task-insertion', action: 'insert', title: `添加任务：${assignment.title}`,
       description: '先创建任务草稿，再尝试以最小扰动安排；应用方案前不会改写当前计划。',
-      affectedGoalIds: inheritedGoalIds, affectedGroupIds: [group.id], affectedAssignmentIds: [assignment.id],
+      affectedGoalIds: inheritedGoalIds, affectedGroupIds: independent ? [] : [group.id], affectedAssignmentIds: [assignment.id],
       affectedDates: assignment.scheduledDate ? [assignment.scheduledDate] : [], metadata: { schedulingIntent: draft.schedulingIntent, numberingChoice: draft.numberingChoice },
     })
     next.changeEvents = [...next.changeEvents, event].slice(-100)
@@ -859,6 +909,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return id
   }, [commit])
 
+  // A file is one edit of the staging batch, not a separate disk revision per row.
+  const importIntakeDrafts = useCallback((batchId: string, drafts: TaskGroupDraft[], source: 'csv' | 'xlsx' | 'paste') => {
+    const now = nowISO()
+    commit(stateDraft => {
+      const batch = stateDraft.intakeBatches.find(item => item.id === batchId)
+      if (!batch) return
+      for (const draft of drafts) appendIntakeDraft(batch, draft, source, now)
+    }, { history: false, tutorialAction: 'intake-import' })
+  }, [commit])
+
   const addIntakeSingleTask = useCallback((batchId: string, draft: NewTaskDraft) => {
     const id = uid('intake-item')
     const now = nowISO()
@@ -877,6 +937,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const normalized = taskGroupDraftFromSingleTask(draft)
     Object.assign(item, structuredClone(normalized), {
       kind: 'single' as const,
+      preferredDate: normalized.preferredDate ?? item.preferredDate,
+      fixedDate: normalized.fixedDate ?? item.fixedDate,
+      goalIds: item.goalIds,
       id: item.id,
       source: item.source,
       createdAt: item.createdAt,
@@ -892,7 +955,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const item = batch?.taskGroups.find(candidate => candidate.id === itemId)
     if (!batch || !item || item.appliedAt) return
     Object.assign(item, structuredClone(draft), {
-      kind: 'group' as const,
+      kind: draft.kind ?? item.kind ?? 'group',
       id: item.id,
       source: item.source,
       createdAt: item.createdAt,
@@ -921,114 +984,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
     draft.intakeBatches = draft.intakeBatches.filter(item => item.id !== batchId)
   }), [commit])
 
-  const prepareIntakeBatch = useCallback((batchId: string, itemIds?: string[]): CreateResult => {
-    const before = stateRef.current
-    const next = cloneActiveState(before)
-    const batch = next.intakeBatches.find(item => item.id === batchId)
-    if (!batch) throw new Error('录入批次不存在，无法生成计划。')
-    const selectedIds = itemIds?.length ? new Set(itemIds) : undefined
-    const selected = batch.taskGroups.filter(item => !item.appliedAt && (!selectedIds || selectedIds.has(item.id)))
-    if (!selected.length) throw new Error('这个录入批次中没有可安排的任务。')
-
-    const now = nowISO()
-    const createdAssignmentIds: string[] = []
-    const createdGroupIds: string[] = []
-    const affectedGoalIds = new Set<string>()
-    const affectedDates = new Set<string>()
-    const preparedGroups = selected.map(item => ({ item, group: taskGroupFromIntakeDraft(item, next, now) }))
-    const titleLookup = new Map<string, string>()
-    for (const group of [...next.taskGroups, ...preparedGroups.map(entry => entry.group)]) if (!titleLookup.has(group.title.trim().toLowerCase())) titleLookup.set(group.title.trim().toLowerCase(), group.id)
-    for (const entry of preparedGroups) {
-      const requestedTitles = (entry.item.prerequisiteGroupTitles ?? []).map(title => title.trim()).filter(Boolean)
-      const unknownTitles = requestedTitles.filter(title => !titleLookup.has(title.toLowerCase()))
-      if (unknownTitles.length) throw new Error(`任务组“${entry.group.title}”引用了不存在的前置任务组：${unknownTitles.join('、')}。请先修正名称或先录入对应任务组。`)
-      const namedDependencies = requestedTitles.map(title => titleLookup.get(title.toLowerCase())).filter((id): id is string => Boolean(id))
-      entry.group.prerequisiteGroupIds = Array.from(new Set([...(entry.group.prerequisiteGroupIds ?? []), ...namedDependencies])).filter(id => id !== entry.group.id)
-    }
-    const dependencyCycles = dependencyCycleLabels([...next.taskGroups, ...preparedGroups.map(entry => entry.group)])
-    if (dependencyCycles.length) throw new Error(`检测到循环依赖：${dependencyCycles[0]}。请先修改前置任务组。`)
-    for (const { item, group } of preparedGroups) {
-      const assignments = createAssignmentsForGroup(group).map(assignment => ({
-        ...assignment,
-        createdAt: now,
-        updatedAt: now,
-        createdBy: item.source === 'manual' ? 'user' as const : 'import' as const,
-        scheduledDate: item.fixedDate ?? item.preferredDate ?? assignment.scheduledDate,
-        locked: Boolean(item.fixedDate) || assignment.locked,
-        intentStrength: item.fixedDate ? 'locked' as const : item.preferredDate ? 'manual' as const : assignment.intentStrength,
-        scheduleSource: group.recurring ? 'recurring' as const : item.fixedDate || item.preferredDate ? 'import' as const : item.source === 'manual' ? 'system' as const : 'import' as const,
-      }))
-      next.taskGroups.push(group)
-      next.assignments.push(...assignments)
-      createdGroupIds.push(group.id)
-      createdAssignmentIds.push(...assignments.map(assignment => assignment.id))
-      assignments.forEach(assignment => { if (assignment.scheduledDate) affectedDates.add(assignment.scheduledDate) })
-      item.goalIds.forEach(goalId => affectedGoalIds.add(goalId))
-      next.goals = next.goals.map(goal => {
-        if (!item.goalIds.includes(goal.id)) return goal
-        const hasCondition = goal.completionConditions.some(condition => condition.groupId === group.id)
-        return {
-          ...goal,
-          linkedTaskGroupIds: Array.from(new Set([...goal.linkedTaskGroupIds, group.id])),
-          completionConditions: hasCondition ? goal.completionConditions : [...goal.completionConditions, { id: uid('condition'), groupId: group.id, mode: 'all' as const }],
-          updatedAt: now,
-        }
-      })
-      const declaredLatest = item.latestDate ?? item.desiredDate
-      if (declaredLatest) {
-        const desiredDate = item.desiredDate && item.desiredDate <= declaredLatest ? item.desiredDate : undefined
-        const goalTitle = item.goalTitle?.trim() || `${item.title}完成目标`
-        const existingGoal = next.goals.find(goal => goal.status !== 'archived' && goal.title === goalTitle && goal.latestDate === declaredLatest)
-        if (existingGoal) {
-          existingGoal.linkedTaskGroupIds = Array.from(new Set([...existingGoal.linkedTaskGroupIds, group.id]))
-          if (!existingGoal.completionConditions.some(condition => condition.groupId === group.id)) {
-            existingGoal.completionConditions.push({ id: uid('condition'), groupId: group.id, mode: 'all' })
-          }
-          existingGoal.updatedAt = now
-          affectedGoalIds.add(existingGoal.id)
-        } else {
-          const goalId = uid('goal')
-          next.goals.push({
-            id: goalId,
-            title: goalTitle,
-            description: `由录入批次“${batch.name}”创建。`,
-            priority: item.priority,
-            desiredDate,
-            latestDate: declaredLatest,
-            status: 'active',
-            completionConditions: [{ id: uid('condition'), groupId: group.id, mode: 'all' }],
-            linkedTaskGroupIds: [group.id],
-            linkedAssignmentIds: [],
-            createdAt: now,
-            updatedAt: now,
-          })
-          affectedGoalIds.add(goalId)
-        }
-        affectedDates.add(declaredLatest)
-        if (desiredDate) affectedDates.add(desiredDate)
-      }
-      item.appliedAt = now
-      item.appliedGroupId = group.id
-      item.appliedAssignmentId = item.kind === 'single' ? assignments[0]?.id : undefined
-      item.updatedAt = now
-    }
-    batch.status = batch.taskGroups.every(item => Boolean(item.appliedAt)) ? 'applied' : 'editing'
-    batch.updatedAt = now
-    const event = planEvent({
-      type: 'new-task-insertion',
-      action: 'insert',
-      title: `安排录入批次：${batch.name}`,
-      description: `本次统一加入 ${selected.length} 项录入内容，共生成 ${createdAssignmentIds.length} 项任务；确认方案前不会改变正式计划。`,
-      affectedGoalIds: [...affectedGoalIds],
-      affectedGroupIds: createdGroupIds,
-      affectedAssignmentIds: createdAssignmentIds,
-      affectedDates: [...affectedDates].sort(),
-      metadata: { intakeBatchId: batch.id, intakeItemIds: selected.map(item => item.id), preferredPreferences: ['preserve', 'balanced'] },
-    })
-    next.changeEvents = [...next.changeEvents, event].slice(-100)
-    next.updatedAt = now
-    return { state: updateGoalAndGroupLifecycle(next), event, createdAssignmentIds, createdGroupIds }
-  }, [])
+  const prepareIntakeBatch = useCallback((batchId: string, itemIds?: string[]): CreateResult =>
+    prepareBatch(stateRef.current, batchId, itemIds, usingTables()), [])
 
   const prepareTaskGroupEdit = useCallback((group: TaskGroup, numberingChoice: 'preserve' | 'number-all' = 'preserve'): PrepareStateResult => {
     const before = stateRef.current
@@ -1130,7 +1087,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const latestDate = draft.latestDate
     const goal: Goal = {
       id: existing?.id ?? uid('goal'), title: draft.title.trim() || '未命名目标', description: draft.description, priority: draft.priority,
-      desiredDate: draft.desiredDate ? (draft.desiredDate <= latestDate ? draft.desiredDate : latestDate) : undefined,
+      desiredDate: draft.desiredDate ? (!latestDate || draft.desiredDate <= latestDate ? draft.desiredDate : latestDate) : undefined,
       latestDate, status: existing?.status === 'archived' ? 'archived' : 'active',
       completionConditions: draft.completionConditions,
       linkedTaskGroupIds: Array.from(new Set([...draft.linkedTaskGroupIds, ...draft.completionConditions.map(item => item.groupId)])),
@@ -1336,12 +1293,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  const applySchedulingProposal = useCallback((proposal: SchedulingProposal, event: PlanChangeEvent) => setState(previous => {
+  const applySchedulingProposal = useCallback((proposal: SchedulingProposal, event: PlanChangeEvent) => applyTransition(previous => {
     if (guidedTutorialMutationBlocked(namespaceRef.current)) return previous
     if (namespaceRef.current === TUTORIAL_NAMESPACE && !tutorialAllowsCommit(readTutorialSession())) return previous
     history.current = [...history.current.slice(-29), previous]
     let next = hydratePortableState(proposal.stateAfter, { replanHistory: previous.replanHistory, conflictBackups: previous.conflictBackups, planVersions: previous.planVersions })
-    next = normalizeState(next)
+    if (!usingTables()) next = normalizeState(next)
     if (proposal.exceptions.length) {
       const acceptedAt = nowISO()
       next.acceptedConstraintExceptions = [
@@ -1354,9 +1311,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
     next.updatedAt = nowISO()
     if (namespaceRef.current === 'guest') next.guestModified = true
     return updateGoalAndGroupLifecycle(next)
-  }), [])
+  }), [applyTransition])
 
-  const applyPreparedWithoutScheduling = useCallback((preparedState: AppState, event: PlanChangeEvent, reason = '保留为未安排任务') => setState(previous => {
+  const applyPreparedWithoutScheduling = useCallback((preparedState: AppState, event: PlanChangeEvent, reason = '保留为未安排任务') => applyTransition(previous => {
     if (guidedTutorialMutationBlocked(namespaceRef.current)) return previous
     if (namespaceRef.current === TUTORIAL_NAMESPACE && !tutorialAllowsCommit(readTutorialSession())) return previous
     history.current = [...history.current.slice(-29), previous]
@@ -1375,7 +1332,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         item.updatedAt = nowISO()
       }
     }
-    const next = normalizeState(draft)
+    const next = usingTables() ? draft : normalizeState(draft)
     next.changeEvents = Array.from(new Map([...previous.changeEvents, event].map(item => [item.id, item])).values()).slice(-100)
     next.planVersions = [...previous.planVersions, createPlanVersion(previous, next, event, `${event.title} · ${reason}`)].slice(-10)
     next.replanHistory = previous.replanHistory
@@ -1383,11 +1340,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     next.updatedAt = nowISO()
     if (namespaceRef.current === 'guest') next.guestModified = true
     return updateGoalAndGroupLifecycle(next)
-  }), [])
+  }), [applyTransition])
 
 
 
-  const restoreReplanHistory = useCallback((id: string) => setState(previous => {
+  const restoreReplanHistory = useCallback((id: string) => applyTransition(previous => {
     if (guidedTutorialMutationBlocked(namespaceRef.current)) return previous
     if (namespaceRef.current === TUTORIAL_NAMESPACE && !tutorialAllowsCommit(readTutorialSession())) return previous
     const entry = previous.replanHistory.find(item => item.id === id)
@@ -1403,7 +1360,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } catch {
       return previous
     }
-  }), [])
+  }), [applyTransition])
 
   const recordReview = useCallback((date: string): ReviewRecord => {
     const record = reviewRecordFor(stateRef.current, date)
@@ -1413,7 +1370,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const completeReview = useCallback((date: string): ReviewRecord => {
     const record = reviewRecordFor(stateRef.current, date)
-    setState(previous => {
+    applyTransition(previous => {
       if (guidedTutorialMutationBlocked(namespaceRef.current)) return previous
       if (namespaceRef.current === TUTORIAL_NAMESPACE && !tutorialAllowsCommit(readTutorialSession())) return previous
       history.current = [...history.current.slice(-29), previous]
@@ -1424,14 +1381,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return updateGoalAndGroupLifecycle(next)
     })
     return record
-  }, [])
+  }, [applyTransition])
 
   const previewPlanVersion = useCallback((id: string, side: 'before' | 'after' = 'after') => {
     const version = stateRef.current.planVersions.find(item => item.id === id)
     return version ? previewVersionDiff(stateRef.current, version, side) : undefined
   }, [])
 
-  const restorePlanVersion = useCallback((id: string, side: 'before' | 'after' = 'after') => setState(previous => {
+  const restorePlanVersion = useCallback((id: string, side: 'before' | 'after' = 'after') => applyTransition(previous => {
     if (guidedTutorialMutationBlocked(namespaceRef.current)) return previous
     if (namespaceRef.current === TUTORIAL_NAMESPACE && !tutorialAllowsCommit(readTutorialSession())) return previous
     const version = previous.planVersions.find(item => item.id === id)
@@ -1449,7 +1406,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     } catch {
       return previous
     }
-  }), [])
+  }), [applyTransition])
 
   const startTimer = useCallback((assignmentId: string) => commit(draft => {
     const now = Date.now()
@@ -1484,6 +1441,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const resetAll = useCallback(async (kind: 'demo' | 'blank' = namespaceRef.current === 'guest' ? 'demo' : 'blank') => {
     if (guidedTutorialMutationBlocked(namespaceRef.current)) return
     if (namespaceRef.current === TUTORIAL_NAMESPACE && !tutorialAllowsCommit(readTutorialSession())) return
+    if (usingTables()) {
+      window.alert('不能用空白或演示数据覆盖本地学习计划。')
+      return
+    }
     const next = templateState(kind)
     await clearLocalState(namespaceRef.current)
     history.current = []
@@ -1492,20 +1453,20 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AppContextValue>(() => ({
     state, namespace, ready, loadedFromStorage, canUndo: history.current.length > 0,
-    commit, replaceState, loadDataSpace, setDataSpace, clearDataSpace, undo,
+    commit, replaceState, tables, applyLocalBatch, loadDataSpace, setDataSpace, clearDataSpace, undo,
     updateSettings, updateDayConfig, updateAssignment, moveAssignments, finishAssignment, reopenAssignment, addTime, updateTimeEntry, deleteTimeEntry, captureDailyPlanBaseline,
     addTaskGroup, editTaskGroup, deleteTaskGroup, removeAssignment, prepareTaskGroupDelete, prepareAssignmentDelete, prepareAssignmentGroupChange,
-    prepareSingleAssignment, prepareTaskGroup, createIntakeBatch, duplicateIntakeBatch, updateIntakeBatch, addIntakeSingleTask, addIntakeTaskGroup, updateIntakeSingleTask, updateIntakeTaskGroup, removeIntakeTaskGroup, deleteIntakeBatch, prepareIntakeBatch,
+    prepareSingleAssignment, prepareTaskGroup, createIntakeBatch, duplicateIntakeBatch, updateIntakeBatch, importIntakeDrafts, addIntakeSingleTask, addIntakeTaskGroup, updateIntakeSingleTask, updateIntakeTaskGroup, removeIntakeTaskGroup, deleteIntakeBatch, prepareIntakeBatch,
     prepareTaskGroupEdit, prepareGoalChange, prepareGoalDelete, updateGoalMetadata, prepareCalendarConstraintChange, updateCalendarConstraintMetadata, prepareDurationChange, prepareReviewCompletion,
     generateProposals, applySchedulingProposal, applyPreparedWithoutScheduling,
     restoreReplanHistory, recordReview, completeReview, previewPlanVersion, restorePlanVersion,
     startTimer, pauseTimer, stopTimer, resetAll, sequenceRenumberSuggestion,
     dismissSequenceRenumberSuggestion, applySequenceRenumber,
   }), [
-    state, namespace, ready, loadedFromStorage, commit, replaceState, loadDataSpace, setDataSpace, clearDataSpace, undo,
+    state, namespace, ready, loadedFromStorage, commit, replaceState, tables, applyLocalBatch, loadDataSpace, setDataSpace, clearDataSpace, undo,
     updateSettings, updateDayConfig, updateAssignment, moveAssignments, finishAssignment, reopenAssignment, addTime, updateTimeEntry, deleteTimeEntry, captureDailyPlanBaseline,
     addTaskGroup, editTaskGroup, deleteTaskGroup, removeAssignment, prepareTaskGroupDelete, prepareAssignmentDelete, prepareAssignmentGroupChange, prepareSingleAssignment, prepareTaskGroup,
-    createIntakeBatch, duplicateIntakeBatch, updateIntakeBatch, addIntakeSingleTask, addIntakeTaskGroup, updateIntakeSingleTask, updateIntakeTaskGroup, removeIntakeTaskGroup, deleteIntakeBatch, prepareIntakeBatch, prepareTaskGroupEdit, prepareGoalChange,
+    createIntakeBatch, duplicateIntakeBatch, updateIntakeBatch, importIntakeDrafts, addIntakeSingleTask, addIntakeTaskGroup, updateIntakeSingleTask, updateIntakeTaskGroup, removeIntakeTaskGroup, deleteIntakeBatch, prepareIntakeBatch, prepareTaskGroupEdit, prepareGoalChange,
     prepareGoalDelete, updateGoalMetadata, prepareCalendarConstraintChange, updateCalendarConstraintMetadata, prepareDurationChange, prepareReviewCompletion, generateProposals, applySchedulingProposal,
     applyPreparedWithoutScheduling, restoreReplanHistory, recordReview, completeReview,
     previewPlanVersion, restorePlanVersion, startTimer, pauseTimer, stopTimer, resetAll,

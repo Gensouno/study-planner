@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { localTables } from '../lib/use-local-plan-api'
 import { useApp } from '../AppContext'
 
 export function isGuestResetButton(target: EventTarget | null) {
@@ -28,6 +29,7 @@ export function DataResetCompatibilityGuard() {
       event.stopPropagation()
       event.stopImmediatePropagation()
 
+      if (localTables) { void resetAll('blank'); return }
       const confirmed = window.confirm('确认清空当前游客数据空间？\n\n导出备份不是重置的前置条件。如果需要保留当前计划，请先点“取消”并导出 JSON；继续后会真正清空当前计划，不会自动恢复演示数据。')
       if (!confirmed) return
 

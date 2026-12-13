@@ -1,5 +1,9 @@
 # Study Planner
 
+本项目为 [yhwlwl/study-planner](https://github.com/yhwlwl/study-planner) 的非官方衍生版。2026-12-13 归档本地表格、任务、日历、统计与启动器修改。保留原版权及 [AGPL-3.0-or-later](LICENSE)。
+
+> **这台 Mac 使用「学习计划」**：打开「应用程序 → 学习计划」。保留原版「今日」和月历的月、周视图，直接读写「下载/学习计划数据」中的表格。日后只在本工程微调。见[使用、批量改期与恢复](docs/local-plan-api.md)和[改造交接](docs/学习计划改造交接.md)。下文为上游说明。
+
 > **An adaptive, execution-aware study planner for long-term goals. It combines batch task intake with minimal-disturbance schedule repair: collect first, schedule once, then keep repairing the plan as reality changes — with deadline/capacity constraints, manual/locked-task protection, multiple scheduling proposals, plan diff & impact analysis, explainable conflict resolution, preview-before-apply, and plan version restore.**
 
 > **一个面向长期学习目标、由真实执行驱动的动态学习计划工具：任务多时可以先批量收集、统一排期；现实偏离原计划后，系统会尽量少改、保护已有安排，并在用户确认后再应用调整。**
@@ -352,6 +356,8 @@ VITE_SUPABASE_ANON_KEY=sb_publishable_xxx
 浏览器端不得使用 `service_role` 或 `sb_secret_...`；访问日志所需的高权限密钥只能放在服务端环境变量中，且不能使用 `VITE_` 前缀。
 
 访问计数接口为 `/api/visit-log`，健康状态与累计页浏览量均可直接查看；README 徽章使用同一数据源。
+
+本机按需服务已启用时，可直接用 `npm run --silent plan -- read` 读取表格，无需打开页面。参见[本地计划接口](docs/local-plan-api.md)。
 
 ---
 

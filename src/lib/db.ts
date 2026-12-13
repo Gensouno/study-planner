@@ -164,3 +164,22 @@ export async function clearLocalState(namespace: string): Promise<void> {
   await transaction.done
   saveSlots.delete(namespace)
 }
+
+// Separate from state:guest: an old installation remains recoverable, and a
+// cached table snapshot is never mistaken for an unmigrated personal plan.
+export interface TableCache {
+  revision: string
+  state: AppState
+  dirty: boolean
+  directory: string
+}
+
+export async function loadTableCache(): Promise<TableCache | undefined> {
+  const database = await db()
+  return database.get(STORE, 'local-tables:v1')
+}
+
+export async function saveTableCache(cache: TableCache) {
+  const database = await db()
+  await database.put(STORE, cache, 'local-tables:v1')
+}

@@ -4,6 +4,7 @@ import { useApp } from '../AppContext'
 import { minutesText, timestampForDate, todayISO } from '../lib/date'
 import { uid } from '../lib/id'
 import { appendStatusEvent } from '../lib/execution'
+import { taskCategory } from '../lib/task-display'
 import { getTimerElapsedSeconds } from '../lib/timer'
 import { Modal } from './Modal'
 import { NumericInput } from './NumericInput'
@@ -28,7 +29,7 @@ export function FocusTimerPage({ onExit }: { onExit: () => void }) {
 
   const timer = state.timer
   const assignment = state.assignments.find(item => item.id === timer.assignmentId)
-  const group = assignment ? state.taskGroups.find(item => item.id === assignment.groupId) : undefined
+  const group = assignment ? taskCategory(new Map(state.taskGroups.map(item => [item.id, item])), assignment) : undefined
 
   useEffect(() => {
     if (!timer.running) return

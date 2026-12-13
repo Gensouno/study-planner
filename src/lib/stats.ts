@@ -1,6 +1,40 @@
-import type { Assignment, DailyPlanBaseline, TaskGroup, TimeEntry } from '../types'
+import type { AppState, Assignment, DailyPlanBaseline, TaskGroup, TimeEntry } from '../types'
 import { nowDate } from './date'
 import { assignmentStateAtDate, isInferredTimeEntry, timeEntryDate } from './execution'
+
+/**
+ * 旧统计页依赖组级索引。仅在报表视图中按科目和优先级汇总独立任务，
+ * 同时让旧 hiddenStandalone 的任务可见。真实任务、快照和表格均不写入虚拟组。
+ */
+export function statisticsView(state: AppState): AppState {
+  const buckets = new Map<string, TaskGroup>()
+  const standalone = new Map<string, string>()
+  const taskGroups = state.taskGroups.map(group => {
+    if (group.status === 'archived') return { ...group, hidden: true }
+    return group.hiddenStandalone ? { ...group, hidden: false } : group
+  })
+  const assignments = state.assignments.map(item => {
+    if (item.groupId) return item
+    const subject = item.subject || '其他'
+    const priority = item.priority ?? 3
+    const groupId = `统计 ${priority} ${subject}` // 空格不会出现在表格 ID 中
+    if (!buckets.has(groupId)) buckets.set(groupId, {
+      id: groupId, subject, priority, title: '独立任务', countInStats: true,
+      quantity: 0, unitMinutes: 0, targetDate: '', dueDate: '',
+    })
+    buckets.get(groupId)!.quantity++
+    standalone.set(item.id, groupId)
+    return { ...item, groupId }
+  })
+  taskGroups.push(...buckets.values())
+  const dailyPlanBaselines = state.dailyPlanBaselines.map(day => ({
+    ...day,
+    assignments: day.assignments.map(item => item.groupId ? item : {
+      ...item, groupId: standalone.get(item.assignmentId) ?? '',
+    }),
+  }))
+  return { ...state, taskGroups, assignments, dailyPlanBaselines }
+}
 
 type EntrySource = NonNullable<TimeEntry['source']> | 'legacy'
 
@@ -63,11 +97,11 @@ function historicalProgress(status: Assignment['status'], progress: number) {
 }
 
 function isActiveGroup(group?: TaskGroup) {
-  return Boolean(group && !group.hidden)
+  return Boolean(group && group.status !== 'archived' && (!group.hidden || group.hiddenStandalone))
 }
 
 function isCountedGroup(group: TaskGroup | undefined, countWordsTime: boolean) {
-  return Boolean(group && !group.hidden && (group.countInStats || countWordsTime))
+  return isActiveGroup(group) && Boolean(group?.countInStats || countWordsTime)
 }
 
 function within(date: string | undefined, start: string, end: string) {
@@ -144,8 +178,8 @@ export function aggregateDaily(
 
   for (const assignment of assignments) {
     const group = groups.get(assignment.groupId)
-    if (!isActiveGroup(group)) continue
-    const counted = isCountedGroup(group, countWordsTime)
+    if (assignment.groupId && !isActiveGroup(group)) continue
+    const counted = !assignment.groupId || isCountedGroup(group, countWordsTime)
     const scheduled = assignment.scheduledDate
     if (scheduled && within(scheduled, start, end) && !baselineByDate.has(scheduled)) {
       const row = rows.get(scheduled)!
@@ -168,7 +202,7 @@ export function aggregateDaily(
     for (const entry of assignment.timeEntries ?? []) {
       const minutes = Math.max(0, Number(entry.minutes) || 0)
       if (!isInferredTimeEntry(entry)) recorded += minutes
-      addActual(timeEntryDate(entry), minutes, counted, entry.source ?? 'legacy')
+      addActual(timeEntryDate(entry), minutes, counted && entry.countInStatistics !== false, entry.source ?? 'legacy')
     }
     const residual = Math.max(0, assignment.actualMinutes - recorded)
     if (residual > 0) addActual(safeDate(assignment.completedAt) ?? scheduled, residual, counted, 'legacy')
@@ -195,7 +229,7 @@ export function aggregateDaily(
       if (historical.status === 'partial') row.partialTasks += 1
       if (!historical.exact) row.estimatedStatusTasks += 1
       if (baseline.date < today && historical.status !== 'done') row.lateTasks += 1
-      if (!isCountedGroup(group, countWordsTime)) continue
+      if (planned.groupId && !isCountedGroup(group, countWordsTime)) continue
       row.planned += planned.estimatedMinutes
       plannedWork.set(baseline.date, (plannedWork.get(baseline.date) ?? 0) + planned.estimatedMinutes)
       completedWork.set(baseline.date, (completedWork.get(baseline.date) ?? 0) + planned.estimatedMinutes * progress)

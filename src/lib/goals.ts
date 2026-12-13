@@ -30,10 +30,11 @@ export function goalProgress(state: AppState, goal: Goal): GoalProgress {
   const counted = new Set<string>()
   const remaining = new Set<string>()
   const conditionDetails: GoalProgress['conditionDetails'] = []
-  let requiredTotal = 0
-  let completedTotal = 0
-
-  for (const condition of goal.completionConditions) {
+  const conditions = new Map(goal.completionConditions.map(condition => [condition.groupId, condition]))
+  for (const groupId of goal.linkedTaskGroupIds) {
+    if (!conditions.has(groupId)) conditions.set(groupId, { id: 'all-' + groupId, groupId, mode: 'all' })
+  }
+  for (const condition of conditions.values()) {
     const assignments = groupAssignments(state, condition.groupId)
     const required = requiredCount(condition, assignments.length)
     const completedAssignments = assignments.filter(item => item.status === 'done')
@@ -44,8 +45,6 @@ export function goalProgress(state: AppState, goal: Goal): GoalProgress {
     const selected = [...selectedCompleted, ...selectedRemaining]
     selected.forEach(item => counted.add(item.id))
     selectedRemaining.forEach(item => remaining.add(item.id))
-    requiredTotal += required
-    completedTotal += Math.min(required, completedAssignments.length)
     conditionDetails.push({
       conditionId: condition.id,
       groupId: condition.groupId,
@@ -60,11 +59,11 @@ export function goalProgress(state: AppState, goal: Goal): GoalProgress {
     const item = state.assignments.find(candidate => candidate.id === assignmentId)
     if (!item || counted.has(item.id)) continue
     counted.add(item.id)
-    requiredTotal += 1
-    if (item.status === 'done') completedTotal += 1
-    else remaining.add(item.id)
+    if (item.status !== 'done') remaining.add(item.id)
   }
 
+  const requiredTotal = counted.size
+  const completedTotal = requiredTotal - remaining.size
   const remainingAssignments = state.assignments.filter(item => remaining.has(item.id))
   const hasUnscheduledRemaining = remainingAssignments.some(item => !item.scheduledDate)
   const expectedCompletion = hasUnscheduledRemaining
@@ -91,9 +90,9 @@ export function goalProgress(state: AppState, goal: Goal): GoalProgress {
     expectedCompletion,
     actualCompletionDate,
     desiredRisk: Boolean(goal.desiredDate && (!expectedCompletion || expectedCompletion > goal.desiredDate) && !completed),
-    latestRisk: Boolean((!expectedCompletion || expectedCompletion > goal.latestDate) && !completed),
+    latestRisk: Boolean(goal.latestDate && (!expectedCompletion || expectedCompletion > goal.latestDate) && !completed),
     desiredMet: completed && goal.desiredDate ? Boolean(actualCompletionDate && actualCompletionDate <= goal.desiredDate) : undefined,
-    latestMet: completed ? Boolean(actualCompletionDate && actualCompletionDate <= goal.latestDate) : undefined,
+    latestMet: completed && goal.latestDate ? Boolean(actualCompletionDate && actualCompletionDate <= goal.latestDate) : undefined,
     conditionDetails,
   }
 }
@@ -114,10 +113,10 @@ export function updateGoalAndGroupLifecycle(state: AppState): AppState {
     return goal
   })
   const taskGroups = state.taskGroups.map(group => {
-    if (group.status === 'archived') return group
     const items = state.assignments.filter(item => item.groupId === group.id)
-    const complete = items.length > 0 && items.every(item => item.status === 'done')
     const quantity = items.length
+    if (group.status === 'archived') return group.quantity === quantity ? group : { ...group, quantity }
+    const complete = items.length > 0 && items.every(item => item.status === 'done')
     const completionTimestamp = complete ? completionTimestampForIds(state, items.map(item => item.id)) ?? now : undefined
     if (complete && group.status !== 'completed') return { ...group, status: 'completed' as const, completedAt: completionTimestamp, updatedAt: now, quantity }
     if (!complete && group.status === 'completed') return { ...group, status: 'active' as const, completedAt: undefined, updatedAt: now, quantity }
@@ -152,6 +151,7 @@ export function nearestRelevantGoalDate(state: AppState, assignment: Assignment)
   return relevantGoalsForAssignment(state, assignment)
     .filter(goal => goal.status === 'active')
     .map(goal => goal.desiredDate ?? goal.latestDate)
+    .filter(Boolean)
     .sort()[0]
 }
 
@@ -167,6 +167,7 @@ export function nearestRelevantLatestDate(state: AppState, assignment: Assignmen
   return relevantGoalsForAssignment(state, assignment)
     .filter(goal => goal.status === 'active')
     .map(goal => goal.latestDate)
+    .filter(Boolean)
     .sort()[0]
 }
 
@@ -176,7 +177,7 @@ export function nearestRelevantLatestDate(state: AppState, assignment: Assignmen
 export function relevantGoalPriority(state: AppState, assignment: Assignment): number {
   const active = relevantGoalsForAssignment(state, assignment).filter(goal => goal.status === 'active')
   if (!active.length) return 0
-  const nearest = active.map(goal => goal.desiredDate ?? goal.latestDate).sort()[0]
+  const nearest = active.map(goal => goal.desiredDate ?? goal.latestDate).filter(Boolean).sort()[0] ?? ''
   return Math.max(0, ...active
     .filter(goal => (goal.desiredDate ?? goal.latestDate) === nearest)
     .map(goal => goal.priority ?? 0))

@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { setNowProvider } from '../src/lib/date'
 import { buildBlankState, createAssignmentsForGroup } from '../src/lib/seed'
 import { generateSchedulingProposals } from '../src/lib/planner'
 import { uid } from '../src/lib/id'
@@ -82,6 +83,8 @@ function run(label: string, settingsPatch: Partial<AppState['settings']>) {
 }
 
 describe('可配置长任务阈值与每日上限', () => {
+  // The fixture spans August 2026. Keep its future dates in the future.
+  beforeEach(() => setNowProvider(() => new Date(2026, 7, 20, 12)))
   it('默认 90 分钟 / 学习日 2 个：10 天 21 个长任务有任务无法安排并产生目标风险', () => {
     const result = run('default', {})
     expect(result.infeasible).toBe(true)

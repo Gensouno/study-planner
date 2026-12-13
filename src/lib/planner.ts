@@ -11,6 +11,7 @@ import { isInferredTimeEntry, timeEntryDate } from './execution'
 import { cloneActiveState, hydratePortableState, portableState, stableSignature } from './state'
 import { goalNamesForAssignment, goalProgress, nearestRelevantGoalDate, nearestRelevantLatestDate, relevantGoalPriority, relevantGoalsForAssignment } from './goals'
 import { mergeConstraintExceptions } from './conflicts'
+import { isVisibleGroup, taskCategory } from './task-display'
 import { dependencyCycleLabels } from './dependencies'
 
 const before = (a: string, b: string) => isBefore(parseISO(a), parseISO(b))
@@ -241,6 +242,7 @@ function assignmentActualBreakdown(state: AppState) {
   const groups = groupMap(state)
 
   for (const assignment of state.assignments) {
+    if (!isVisibleGroup(groups.get(assignment.groupId))) continue
     let entryTotal = 0
     let inferredEntryTotal = 0
     for (const entry of assignment.timeEntries ?? []) {
@@ -251,7 +253,7 @@ function assignmentActualBreakdown(state: AppState) {
         inferredByDate.set(date, (inferredByDate.get(date) ?? 0) + entry.minutes)
       } else {
         entryTotal += entry.minutes
-        actualByDate.set(date, (actualByDate.get(date) ?? 0) + entry.minutes)
+        if (entry.countInStatistics !== false) actualByDate.set(date, (actualByDate.get(date) ?? 0) + entry.minutes)
       }
       assignmentDates.set(assignment.id, date)
     }
@@ -296,7 +298,7 @@ export function actualMinutesForAssignmentOnDate(state: AppState, assignment: As
   for (const entry of assignment.timeEntries ?? []) {
     if (isInferredTimeEntry(entry)) continue
     recordedTotal += Math.max(0, entry.minutes)
-    if (timeEntryDate(entry) === date) minutes += Math.max(0, entry.minutes)
+    if (entry.countInStatistics !== false && timeEntryDate(entry) === date) minutes += Math.max(0, entry.minutes)
   }
   const residual = Math.max(0, assignment.actualMinutes - recordedTotal)
   const fallbackDate = dayOf(assignment.completedAt) ?? assignment.scheduledDate
@@ -329,8 +331,8 @@ function statsMap(state: AppState, excluded = new Set<string>()) {
   }
 
   for (const assignment of state.assignments) {
-    const group = groups.get(assignment.groupId)
-    if (!group) continue
+    const group = taskCategory(groups, assignment)
+    if (!isVisibleGroup(group)) continue
     if (assignment.status === 'done') {
       const date = dayOf(assignment.completedAt) ?? actual.assignmentDates.get(assignment.id) ?? assignment.scheduledDate
       if (!date) continue
@@ -454,6 +456,34 @@ function prerequisiteDepth(groupId: string, groups: Map<string, TaskGroup>, memo
   return depth
 }
 
+function prerequisiteViolations(group: TaskGroup, date: string, index: ReturnType<typeof plannerIndex>): PlacementViolation[] {
+  const violations: PlacementViolation[] = []
+  for (const prerequisiteId of group.prerequisiteGroupIds ?? []) {
+    const prerequisiteGroup = index.groups.get(prerequisiteId)
+    const prerequisiteTasks = index.assignmentsByGroup.get(prerequisiteId) ?? []
+    const prerequisiteDates = prerequisiteTasks.map(item => item.status === 'done' && item.completedAt ? item.completedAt.slice(0, 10) : item.scheduledDate)
+    if (!prerequisiteGroup || !prerequisiteTasks.length || prerequisiteDates.some(value => !value)) {
+      violations.push({ key: `prerequisite:${prerequisiteId}`, label: `前置任务组“${prerequisiteGroup?.title ?? '已删除任务组'}”尚未完整安排`, current: 1, limit: 0, hard: true })
+      continue
+    }
+    const latestPrerequisiteDate = prerequisiteDates.filter((value): value is string => Boolean(value)).sort().at(-1)!
+    if (!after(date, latestPrerequisiteDate)) {
+      violations.push({ key: `prerequisite:${prerequisiteId}`, label: `必须晚于前置任务组“${prerequisiteGroup.title}”（${latestPrerequisiteDate}）`, current: 1, limit: 0, hard: true })
+    }
+  }
+  return violations
+}
+
+export function scheduledPrerequisiteConflicts(state: AppState, fromDate: string) {
+  const index = plannerIndex(state)
+  return state.assignments.flatMap(item => {
+    const group = index.groups.get(item.groupId)
+    const date = item.scheduledDate
+    if (!group?.prerequisiteGroupIds?.length || item.status === 'done' || !date || date < fromDate) return []
+    return prerequisiteViolations(group, date, index).map(issue => ({ ...issue, assignmentId: item.id, date, title: item.title }))
+  })
+}
+
 function validatePlacement(
   state: AppState,
   stats: Map<string, DayStats>,
@@ -476,19 +506,7 @@ function validatePlacement(
   if (before(date, todayISO())) violations.push({ key: 'past', label: '过去日期已冻结', current: 1, limit: 0, hard: true })
   const goalLatest = nearestRelevantLatestDate(state, assignment)
   if (goalLatest && after(date, goalLatest)) violations.push({ key: 'goal-latest', label: `超过相关目标最晚日期 ${goalLatest}`, current: 1, limit: 0, hard: true })
-  for (const prerequisiteId of group.prerequisiteGroupIds ?? []) {
-    const prerequisiteGroup = index.groups.get(prerequisiteId)
-    const prerequisiteTasks = index.assignmentsByGroup.get(prerequisiteId) ?? []
-    const prerequisiteDates = prerequisiteTasks.map(item => item.status === 'done' && item.completedAt ? item.completedAt.slice(0, 10) : item.scheduledDate)
-    if (!prerequisiteGroup || !prerequisiteTasks.length || prerequisiteDates.some(value => !value)) {
-      violations.push({ key: `prerequisite:${prerequisiteId}`, label: `前置任务组“${prerequisiteGroup?.title ?? '已删除任务组'}”尚未完整安排`, current: 1, limit: 0, hard: true })
-      continue
-    }
-    const latestPrerequisiteDate = prerequisiteDates.filter((value): value is string => Boolean(value)).sort().at(-1)!
-    if (!after(date, latestPrerequisiteDate)) {
-      violations.push({ key: `prerequisite:${prerequisiteId}`, label: `必须晚于前置任务组“${prerequisiteGroup.title}”（${latestPrerequisiteDate}）`, current: 1, limit: 0, hard: true })
-    }
-  }
+  for (const violation of prerequisiteViolations(group, date, index)) violations.push(violation)
   if (config.type === 'travel' && originalDate !== date) violations.push({ key: 'travel-day', label: '外出日不接收普通任务', current: 1, limit: 0, hard: true })
   if (isDateProtected(state, date) && originalDate !== date && !protectedDateAllowed(request, date, assignment.id)) {
     violations.push({ key: 'date-protection', label: '日期受到保护', current: 1, limit: 0, hard: true })
@@ -1652,7 +1670,7 @@ export interface PlacementCheckItem {
   hard: boolean
 }
 
-export function checkAssignmentPlacement(state: AppState, assignmentId: string, date: string): PlacementCheckItem[] {
+export function checkAssignmentPlacement(state: AppState, assignmentId: string, date: string, options?: { newPlacement: boolean }): PlacementCheckItem[] {
   const assignment = state.assignments.find(item => item.id === assignmentId)
   if (!assignment) return [{ key: 'missing-task', label: '找不到该任务', current: 1, limit: 0, hard: true }]
   const group = state.taskGroups.find(item => item.id === assignment.groupId)
@@ -1663,11 +1681,11 @@ export function checkAssignmentPlacement(state: AppState, assignmentId: string, 
   const request: ReplanRequest = {
     mode: 'repair',
     fromDate: todayISO(),
-    todayExtraMinutes: automaticTodayRemaining,
+    todayExtraMinutes: options?.newPlacement ? 0 : automaticTodayRemaining,
     allowBufferUseDates: [],
     limitOverrides: []
   }
-  return validatePlacement(state, stats, assignment, group, date, request, assignment.scheduledDate)
+  return validatePlacement(state, stats, assignment, group, date, request, options?.newPlacement ? undefined : assignment.scheduledDate)
 }
 
 export function suggestMoveDates(state: AppState, assignmentId: string, limit = 5): string[] {
@@ -1712,13 +1730,15 @@ export function actualLearningSnapshot(state: AppState, date = todayISO()) {
  */
 export function reviewDaySnapshot(state: AppState, date: string): ReviewDaySnapshot {
   const groups = groupMap(state)
-  const baseline = state.dailyPlanBaselines.find(item => item.date === date)
+  const baseline = state.dailyPlanBaselines.find(item => item.date === date)?.assignments
+    .filter(item => isVisibleGroup(groups.get(item.groupId)))
   const plannedAssignmentIds = baseline
-    ? baseline.assignments.map(item => item.assignmentId)
-    : state.assignments.filter(item => item.scheduledDate === date).map(item => item.id)
+    ? baseline.map(item => item.assignmentId)
+    : state.assignments.filter(item => item.scheduledDate === date && isVisibleGroup(groups.get(item.groupId))).map(item => item.id)
   const plannedIdSet = new Set(plannedAssignmentIds)
   const planned = state.assignments.filter(item => plannedIdSet.has(item.id))
   const executed = state.assignments.filter(item => {
+    if (!isVisibleGroup(groups.get(item.groupId))) return false
     const completedDate = dayOf(item.completedAt) ?? (item.status === 'done' ? item.scheduledDate : undefined)
     return actualMinutesForAssignmentOnDate(state, item, date) > 0 || completedDate === date
   })
@@ -1741,7 +1761,7 @@ export function reviewDaySnapshot(state: AppState, date: string): ReviewDaySnaps
     unfinishedAssignmentIds: unfinishedPlanned.filter(item => !groups.get(item.groupId)?.recurring).map(item => item.id),
     recurringUnfinishedAssignmentIds: unfinishedPlanned.filter(item => groups.get(item.groupId)?.recurring).map(item => item.id),
     plannedMinutes: baseline
-      ? baseline.assignments.reduce((sum, item) => sum + item.estimatedMinutes, 0)
+      ? baseline.reduce((sum, item) => sum + item.estimatedMinutes, 0)
       : planned.reduce((sum, item) => sum + item.estimatedMinutes, 0),
     actualMinutes: Math.round(stats.actualMinutes),
     inferredMinutes: Math.round(stats.inferredMinutes),
@@ -2232,6 +2252,7 @@ export function previewPreparedChange(
   event: PlanChangeEvent,
   title = '按当前选择执行',
   acceptedExceptions: ConstraintException[] = [],
+  exactTableEdit = false,
 ): SchedulingProposal {
   const beforeById = new Map(baseline.assignments.map(item => [item.id, item]))
   const afterById = new Map(preparedState.assignments.map(item => [item.id, item]))
@@ -2322,7 +2343,7 @@ export function previewPreparedChange(
     const acceptedSourceProtection = Boolean(oldItem.scheduledDate && mergedAcceptedExceptions.some(item =>
       item.rawKey === 'source-date-protection' && item.date === oldItem.scheduledDate
       && (!item.affectedAssignmentIds?.length || item.affectedAssignmentIds.includes(newItem.id))))
-    if (oldItem.scheduledDate && oldItem.scheduledDate !== newItem.scheduledDate && isDateProtected(baseline, oldItem.scheduledDate)
+    if (!exactTableEdit && oldItem.scheduledDate && oldItem.scheduledDate !== newItem.scheduledDate && isDateProtected(baseline, oldItem.scheduledDate)
       && !availabilitySourceChange && !explicitlyMovesPastUnfinishedOut && !acceptedSourceProtection) addIssue(`source-protected:${oldItem.scheduledDate}:${newItem.id}`, {
       id: uid('issue'), type: 'date-protection', title: '原日期受到保护',
       detail: `“${oldItem.title}”当前位于受保护日期 ${oldItem.scheduledDate}，移出也需要你的明确授权。`,
@@ -2345,6 +2366,7 @@ export function previewPreparedChange(
       assignmentIds, consequence: '会破坏当前执行上下文。', resolution: '结束或暂停计时后再调整。',
       rawConstraintKey: 'active-timer', conflictCategory: 'absolute-blocker', allowedResolutions: ['keep-original', 'cancel-change'],
     })
+    if (exactTableEdit) continue
     // 过去日期冻结的是已经发生的执行事实，而不是把未完成任务永远困在过去。
     // 用户在复盘或待处理任务中明确选择顺延时，允许把过去未完成任务移到今天/未来，
     // 或暂时取消日期；但仍禁止把任务移入过去、改写已完成记录、锁定任务或计时任务。
@@ -2402,13 +2424,13 @@ export function previewPreparedChange(
     })),
   ]
   const specificallyValidatedDates = new Set([...issuesByKey.values()].flatMap(item => item.date ? [item.date] : []))
-  for (const danger of worsenedHardConstraintFacts(baseline, analysisPreparedState, fromDate)) {
+  if (!exactTableEdit) for (const danger of worsenedHardConstraintFacts(baseline, analysisPreparedState, fromDate)) {
     if (danger.date && specificallyValidatedDates.has(danger.date)) continue
     addIssue(`analysis:${danger.id}`, issueFromHardConstraintFact(danger, '变化后出现新的硬冲突'))
   }
 
   const issues = [...issuesByKey.values()]
-  const issueDelta = hardConstraintIssueDelta(baseline, analysisPreparedState, fromDate)
+  const issueDelta = exactTableEdit ? undefined : hardConstraintIssueDelta(baseline, analysisPreparedState, fromDate)
   const effectiveAcceptedExceptions = mergeConstraintExceptions(mergedAcceptedExceptions.filter(item => exceptionUsedByResult(preparedState, item, movements)))
   const goalImpacts = proposalGoalImpacts(baseline, preparedState)
   const nonDateChanges = structuralChanges(baseline, preparedState)
@@ -2423,7 +2445,7 @@ export function previewPreparedChange(
   })
   return {
     id: uid('proposal'), eventId: event.id, title,
-    description: issues.length
+    description: exactTableEdit && !issues.length ? '只保存本次选择的内容，其他任务日期不变。' : issues.length
       ? `已按用户明确选择生成精确预览；发现 ${issues.length} 个需要先处理的问题，系统没有重新决定其他合法项。`
       : '已按用户明确选择完成全部约束校验；应用后只执行预览中列出的变化。',
     action: event.action, preference: 'preserve', generatedAt: new Date().toISOString(),

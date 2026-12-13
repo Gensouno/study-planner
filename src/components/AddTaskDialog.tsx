@@ -50,18 +50,18 @@ export function AddTaskDialog({ open, onClose, onSelect }: {
       </div>
       <div className="add-task-dialog-intro">
         <strong>要添加哪一种任务？</strong>
-        <span>独立任务是一项具体事项，任务组是一批同类事项。</span>
+        <span>任务是一次能打卡的学习动作，任务组用来归纳一个单元或板块。</span>
       </div>
       <div className="add-task-kind-grid">
         <button type="button" className="add-task-kind-card" onClick={() => mode && onSelect(mode, 'single')}>
           <span className="add-task-kind-icon"><ListTodo size={20}/></span>
           <strong>独立任务</strong>
-          <small>例如“今晚看完第三章”。</small>
+          <small>例如“观看第 3 节网课”或“做选择题 1–20”。</small>
         </button>
         <button type="button" className="add-task-kind-card" onClick={() => mode && onSelect(mode, 'group')}>
           <span className="add-task-kind-icon"><FolderPlus size={20}/></span>
           <strong>任务组</strong>
-          <small>例如“化学错题 10 组，每组 30 分钟”。</small>
+          <small>例如“栈与队列”，可以包含听课、做题和订正。</small>
         </button>
       </div>
     </>}

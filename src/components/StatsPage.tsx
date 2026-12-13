@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Activity, AlertTriangle, BarChart3, CalendarDays, CheckCircle2, ChevronRight, Download,
   Clock3, Flame, Focus, Maximize2, Pencil, Table2, Target, Trash2, TrendingUp, X
@@ -13,15 +13,15 @@ import type { Assignment, DailyPlanBaseline, Subject, TaskGroup, TimeEntry } fro
 import { dateRange, fmtDate, fmtWeekday, minutesText, shiftDate, todayISO } from '../lib/date'
 import { allDurationSuggestions, predictCompletion } from '../lib/planner'
 import { allGoalProgress } from '../lib/goals'
-import { aggregateDaily, type DailyRow } from '../lib/stats'
+import { aggregateDaily, statisticsView, type DailyRow } from '../lib/stats'
 import { buildStatisticsReportHtml } from '../lib/exports'
 import { Modal } from './Modal'
+import { StudyHeatmap } from './StudyHeatmap'
 import { NumericInput } from './NumericInput'
 import { assignmentStateAtDate, isInferredTimeEntry, timeEntryDate } from '../lib/execution'
 
 type StatsTab = 'overview' | 'trend' | 'subjects' | 'quality'
 type RangePreset = 'today' | '7d' | 'week' | 'all' | 'custom'
-type HeatMetric = 'minutes' | 'completion'
 type ViewMode = 'chart' | 'table'
 
 interface StatsPageProps {
@@ -155,7 +155,7 @@ function aggregateSubjects(assignments: Assignment[], groupList: TaskGroup[], ba
         const minutes = Math.max(0, Number(entry.minutes) || 0)
         if (isInferredTimeEntry(entry)) continue
         recorded += minutes
-        if (within(timeEntryDate(entry), start, end)) total += minutes
+        if (entry.countInStatistics !== false && within(timeEntryDate(entry), start, end)) total += minutes
       }
       const residual = Math.max(0, item.actualMinutes - recorded)
       const fallbackDate = safeDate(item.completedAt) ?? item.scheduledDate
@@ -221,7 +221,7 @@ function actualMinutesForDate(assignments: Assignment[], date: string) {
       const minutes = Math.max(0, Number(entry.minutes) || 0)
       if (isInferredTimeEntry(entry)) continue
       recorded += minutes
-      if (timeEntryDate(entry) === date) onDate += minutes
+      if (entry.countInStatistics !== false && timeEntryDate(entry) === date) onDate += minutes
     }
     const residual = Math.max(0, assignment.actualMinutes - recorded)
     const fallbackDate = safeDate(assignment.completedAt) ?? assignment.scheduledDate
@@ -232,20 +232,6 @@ function actualMinutesForDate(assignments: Assignment[], date: string) {
 }
 
 function DayDetail({ date, assignments, groups, baselines, countWordsTime, onClose }: { date?: string; assignments: Assignment[]; groups: Map<string, TaskGroup>; baselines: DailyPlanBaseline[]; countWordsTime: boolean; onClose: () => void }) {
-  const dialogRef = useRef<HTMLElement>(null)
-  useEffect(() => {
-    if (!date) return
-    const activeElement = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose()
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    window.setTimeout(() => dialogRef.current?.focus(), 0)
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown)
-      activeElement?.focus()
-    }
-  }, [date, onClose])
   if (!date) return null
   const baseline = baselines.find(item => item.date === date)
   const assignmentMap = new Map(assignments.map(item => [item.id, item]))
@@ -257,7 +243,47 @@ function DayDetail({ date, assignments, groups, baselines, countWordsTime, onClo
   const actualOnly = assignments.filter(item => (actualByAssignment.get(item.id) ?? 0) > 0 && !plannedIds.has(item.id) && isActiveGroup(groups.get(item.groupId)))
   const planned = plannedItems.reduce((sum, item) => sum + (isCountedGroup(groups.get(item.groupId), countWordsTime) ? item.estimatedMinutes : 0), 0)
   const actual = assignments.reduce((sum, item) => sum + (isCountedGroup(groups.get(item.groupId), countWordsTime) ? actualByAssignment.get(item.id) ?? 0 : 0), 0)
-  return <div className="stats-detail-backdrop" onMouseDown={onClose}><section ref={dialogRef} tabIndex={-1} className="stats-day-detail" role="dialog" aria-modal="true" aria-label={`${fmtDate(date)}执行详情`} onMouseDown={event => event.stopPropagation()}><header><div><span>{fmtWeekday(date)}</span><h2>{fmtDate(date, 'M月d日')}</h2><p>原计划 {minutesText(planned)} · 当日真实实际 {minutesText(actual)}</p></div><button className="icon-button" aria-label="关闭日期详情" onClick={onClose}><X size={18}/></button></header>{baseline && <p className="stats-baseline-note">原计划来自 {new Date(baseline.capturedAt).toLocaleString()} 保存的不可变快照；状态按当天口径展示。</p>}<div className="stats-day-task-list">{plannedItems.length ? plannedItems.map(plannedItem => { const task = assignmentMap.get(plannedItem.assignmentId); const group = groups.get(plannedItem.groupId); const actualMinutes = actualByAssignment.get(plannedItem.assignmentId) ?? 0; const historical = task ? assignmentStateAtDate(task, date, plannedItem) : undefined; const historicalLabel = !task ? '任务已移除' : historical?.status === 'done' ? `截至当日已完成${historical.exact ? '' : '（估算）'}` : historical?.status === 'partial' ? `截至当日部分完成 ${historical.progress}%${historical.exact ? '' : '（估算）'}` : `截至当日未完成${historical?.exact ? '' : '（估算）'}`; return <article key={plannedItem.assignmentId}><div><span className={`subject-pill subject-${group?.subject ?? '其他'}`}>{group?.subject ?? '其他'}</span><strong>{plannedItem.title}</strong></div><div className="stats-day-task-numbers"><span>原计划 {minutesText(plannedItem.estimatedMinutes)}</span><span>当日真实实际 {minutesText(actualMinutes)}</span><span>{historicalLabel}</span></div></article> }) : <p className="muted-text">当天没有原计划任务。</p>}</div>{actualOnly.length > 0 && <div className="stats-day-extra"><h3>计划外执行</h3><p>这些任务当天有学习流水，但不在当天原计划中。</p>{actualOnly.map(task => { const group = groups.get(task.groupId); return <article key={task.id}><div><span className={`subject-pill subject-${group?.subject ?? '其他'}`}>{group?.subject ?? '其他'}</span><strong>{task.title}</strong></div><span>当日真实实际 {minutesText(actualByAssignment.get(task.id) ?? 0)}</span></article> })}</div>}</section></div>
+  return <Modal
+    open
+    className="stats-day-detail"
+    title={`${fmtDate(date)}执行详情`}
+    subtitle={`${fmtWeekday(date)} · 原计划 ${minutesText(planned)} · 当日真实实际 ${minutesText(actual)}`}
+    closeLabel="关闭日期详情"
+    onClose={onClose}
+  >
+    {baseline && <p className="stats-baseline-note">原计划来自 {new Date(baseline.capturedAt).toLocaleString()} 保存的不可变快照；状态按当天口径展示。</p>}
+    <div className="stats-day-task-list">
+      {plannedItems.length ? plannedItems.map(plannedItem => {
+        const task = assignmentMap.get(plannedItem.assignmentId)
+        const group = groups.get(plannedItem.groupId)
+        const actualMinutes = actualByAssignment.get(plannedItem.assignmentId) ?? 0
+        const historical = task ? assignmentStateAtDate(task, date, plannedItem) : undefined
+        const historicalLabel = !task ? '任务已移除'
+          : historical?.status === 'done' ? `截至当日已完成${historical.exact ? '' : '（估算）'}`
+          : historical?.status === 'partial' ? `截至当日部分完成 ${historical.progress}%${historical.exact ? '' : '（估算）'}`
+          : `截至当日未完成${historical?.exact ? '' : '（估算）'}`
+        return <article key={plannedItem.assignmentId}>
+          <div><span className={`subject-pill subject-${group?.subject ?? '其他'}`}>{group?.subject ?? '其他'}</span><strong>{plannedItem.title}</strong></div>
+          <div className="stats-day-task-numbers">
+            <span>原计划 {minutesText(plannedItem.estimatedMinutes)}</span>
+            <span>当日真实实际 {minutesText(actualMinutes)}</span>
+            <span>{historicalLabel}</span>
+          </div>
+        </article>
+      }) : <p className="muted-text">当天没有原计划任务。</p>}
+    </div>
+    {actualOnly.length > 0 && <div className="stats-day-extra">
+      <h3>计划外执行</h3>
+      <p>这些任务当天有学习流水，但不在当天原计划中。</p>
+      {actualOnly.map(task => {
+        const group = groups.get(task.groupId)
+        return <article key={task.id}>
+          <div><span className={`subject-pill subject-${group?.subject ?? '其他'}`}>{group?.subject ?? '其他'}</span><strong>{task.title}</strong></div>
+          <span>当日真实实际 {minutesText(actualByAssignment.get(task.id) ?? 0)}</span>
+        </article>
+      })}
+    </div>}
+  </Modal>
 }
 
 function FullscreenChart({ title, rows, onClose, onSelect }: { title: string; rows: DailyRow[]; onClose: () => void; onSelect: (date: string) => void }) {
@@ -266,7 +292,8 @@ function FullscreenChart({ title, rows, onClose, onSelect }: { title: string; ro
 }
 
 export function StatsPage({ onOpenReplan, tutorialMode = false, onTutorialExpanded }: StatsPageProps) {
-  const { state, updateTimeEntry, deleteTimeEntry } = useApp()
+  const { state: original, updateTimeEntry, deleteTimeEntry } = useApp()
+  const state = useMemo(() => statisticsView(original), [original])
   const [tab, setTab] = useState<StatsTab>('overview')
   const [preset, setPreset] = useState<RangePreset>(() => {
     if (tutorialMode) return 'today'
@@ -275,7 +302,6 @@ export function StatsPage({ onOpenReplan, tutorialMode = false, onTutorialExpand
   })
   const [customStart, setCustomStart] = useState(state.settings.startDate)
   const [customEnd, setCustomEnd] = useState(state.settings.endDate)
-  const [heatMetric, setHeatMetric] = useState<HeatMetric>('minutes')
   const [trendView, setTrendView] = useState<ViewMode>('chart')
   const [selectedDate, setSelectedDate] = useState<string>()
   const [expanded, setExpanded] = useState(false)
@@ -328,8 +354,8 @@ export function StatsPage({ onOpenReplan, tutorialMode = false, onTutorialExpand
   const todayRow = allDaily.find(row => row.date === todayISO())
   const learningStreak = calculateStreak(allDaily, row => row.actual >= 30)
   const targetStreak = calculateStreak(allDaily, row => row.planned > 0 ? row.actual >= row.planned * .5 : row.actual >= 30)
-  const corePrediction = predictCompletion(state, group => group.priority === 5)
-  const overallPrediction = predictCompletion(state)
+  const corePrediction = predictCompletion(state, group => !group.hidden && group.priority === 5)
+  const overallPrediction = predictCompletion(state, group => !group.hidden)
 
   const completedCounted = state.assignments.filter(item => {
     const group = groupMap.get(item.groupId)
@@ -345,7 +371,7 @@ export function StatsPage({ onOpenReplan, tutorialMode = false, onTutorialExpand
   const timerEntries = state.assignments.flatMap(item => {
     const group = groupMap.get(item.groupId)
     if (!isCountedGroup(group, state.settings.countWordsTime)) return []
-    return (item.timeEntries ?? []).filter(entry => entry.source === 'timer' && entry.minutes >= 1).map(entry => entry.minutes)
+    return (item.timeEntries ?? []).filter(entry => entry.source === 'timer' && entry.countInStatistics !== false && entry.minutes >= 1).map(entry => entry.minutes)
   })
   const averageFocus = timerEntries.length ? Math.round(timerEntries.reduce((sum, value) => sum + value, 0) / timerEntries.length) : 0
   const longestFocus = timerEntries.length ? Math.max(...timerEntries) : 0
@@ -379,20 +405,7 @@ export function StatsPage({ onOpenReplan, tutorialMode = false, onTutorialExpand
     return result.slice(0, 4)
   }, [allDaily, subjects, state.settings.subjectShareLimit, goalRows, state.goals])
 
-  const positiveHeatMinutes = allDaily.map(row => row.actual).filter(value => value > 0).sort((a, b) => a - b)
-  const maxHeatMinutes = positiveHeatMinutes.length ? Math.max(1, positiveHeatMinutes[Math.min(positiveHeatMinutes.length - 1, Math.floor(positiveHeatMinutes.length * .9))]) : 1
-  const heatOffset = (getDay(parseISO(state.settings.startDate)) + 6) % 7
-  const heatCells: Array<DailyRow | undefined> = [...Array.from({ length: heatOffset }, () => undefined), ...allDaily]
   const subjectRanking = [...subjects].sort((a, b) => b.actual - a.actual)
-  const heatLevel = (row: DailyRow) => {
-    const value = heatMetric === 'minutes' ? row.actual / maxHeatMinutes : row.workloadCompletion / 100
-    if (value <= 0) return 0
-    if (value < .25) return 1
-    if (value < .5) return 2
-    if (value < .75) return 3
-    return 4
-  }
-
   const toggleSubject = (subject: Subject) => setExpandedSubjects(current => {
     const next = new Set(current)
     if (next.has(subject)) next.delete(subject)
@@ -434,16 +447,18 @@ export function StatsPage({ onOpenReplan, tutorialMode = false, onTutorialExpand
         <MetricCard icon={Target} label="预计完成" value={overallPrediction === '已完成' ? '全部完成' : overallPrediction ? fmtDate(overallPrediction, 'M月d日') : '存在未排期'} detail={`优先级5：${corePrediction === '已完成' ? '已完成' : corePrediction ? fmtDate(corePrediction, 'M月d日') : '待排期'}`} tone={goalRows.some(row => row.latestRisk) ? 'warning' : 'success'}/>
       </section>
 
-      <details className="stats-overview-more" onToggle={event => { if (tutorialMode && event.currentTarget.open) onTutorialExpanded?.() }}><summary data-tutorial-target={tutorialMode ? "tutorial-stats-expand" : undefined}>查看连续记录和学习热力图</summary><div className="stats-overview-more-body">
-      <section className="stats-streak-row"><div><Flame size={20}/><strong>{learningStreak} 天</strong><span>连续学习（每天至少30分钟）</span></div><div><Target size={20}/><strong>{targetStreak} 天</strong><span>连续达标（完成计划50%）</span></div><div><Focus size={20}/><strong>{totals.focusSessions} 次</strong><span>{rangeLabel}有效专注 · 平均 {minutesText(averageFocus)}</span></div></section>
-
-      <section className="stats-insights"><header><div><TrendingUp size={20}/><div><h3>本周洞察</h3><p>只展示能影响下一步行动的数据变化。</p></div></div></header><div>{insights.length ? insights.map((item, index) => <article key={index} className={item.tone}><div>{item.tone === 'warning' ? <AlertTriangle size={18}/> : item.tone === 'positive' ? <CheckCircle2 size={18}/> : <Activity size={18}/>}<span><strong>{item.title}</strong><small>{item.detail}</small></span></div>{item.action && <button className="secondary-button" onClick={() => item.action === 'replan' ? onOpenReplan?.(todayISO()) : setTab('subjects')}>{item.action === 'replan' ? '查看调整建议' : '查看科目分析'}<ChevronRight size={15}/></button>}</article>) : <p className="muted-text">积累更多实际记录后，这里会自动产生趋势洞察。</p>}</div></section>
-
-      <ChartPanel title="学习热力图" subtitle={`${state.settings.startDate.slice(5).replace('-', '.')}—${state.settings.endDate.slice(5).replace('-', '.')}，点击日期查看任务`} actions={<div className="stats-segmented"><button className={heatMetric === 'minutes' ? 'active' : ''} onClick={() => setHeatMetric('minutes')}>学习时间</button><button className={heatMetric === 'completion' ? 'active' : ''} onClick={() => setHeatMetric('completion')}>完成率</button></div>}>
-        <div className="stats-heatmap-shell"><div className="stats-heat-weekdays"><span>一</span><span></span><span>三</span><span></span><span>五</span><span></span><span>日</span></div><div className="stats-heatmap">{heatCells.map((row, index) => row ? <button key={row.date} className={`level-${heatLevel(row)}`} onClick={() => setSelectedDate(row.date)} title={`${row.label} · ${heatMetric === 'minutes' ? minutesText(row.actual) : percent(row.workloadCompletion)}`}><span>{Number(row.date.slice(8))}</span><small>{row.date.endsWith('-01') || index === heatOffset ? `${Number(row.date.slice(5, 7))}月` : ''}</small></button> : <i className="heat-empty" key={`empty-${index}`}/>)}</div></div>
-        <div className="stats-heat-legend"><span>少</span>{[0,1,2,3,4].map(level => <i key={level} className={`level-${level}`}/>)}<span>多</span></div>
-      </ChartPanel>
-      </div></details>
+      <details className="stats-overview-more" onToggle={event => {
+        if (!event.currentTarget.open) return
+        if (tutorialMode) onTutorialExpanded?.()
+        else event.currentTarget.querySelector('.study-heatmap')?.scrollIntoView({ block: 'nearest' })
+      }}>
+        <summary data-tutorial-target={tutorialMode ? "tutorial-stats-expand" : undefined}>查看连续记录和学习热力图</summary>
+        <div className="stats-overview-more-body">
+          <section className="stats-streak-row"><div><Flame size={20}/><strong>{learningStreak} 天</strong><span>连续学习（每天至少30分钟）</span></div><div><Target size={20}/><strong>{targetStreak} 天</strong><span>连续达标（完成计划50%）</span></div><div><Focus size={20}/><strong>{totals.focusSessions} 次</strong><span>{rangeLabel}有效专注 · 平均 {minutesText(averageFocus)}</span></div></section>
+          <StudyHeatmap rows={allDaily} onSelect={setSelectedDate}/>
+          <section className="stats-insights"><header><div><TrendingUp size={20}/><div><h3>本周洞察</h3><p>只展示能影响下一步行动的数据变化。</p></div></div></header><div>{insights.length ? insights.map((item, index) => <article key={index} className={item.tone}><div>{item.tone === 'warning' ? <AlertTriangle size={18}/> : item.tone === 'positive' ? <CheckCircle2 size={18}/> : <Activity size={18}/>}<span><strong>{item.title}</strong><small>{item.detail}</small></span></div>{item.action && <button className="secondary-button" onClick={() => item.action === 'replan' ? onOpenReplan?.(todayISO()) : setTab('subjects')}>{item.action === 'replan' ? '查看调整建议' : '查看科目分析'}<ChevronRight size={15}/></button>}</article>) : <p className="muted-text">积累更多实际记录后，这里会自动产生趋势洞察。</p>}</div></section>
+        </div>
+      </details>
 
       <ChartPanel title="每日计划与实际" subtitle="柱形为真实学习时间，灰线为计划，紫线为7日移动平均" onExpand={() => setExpanded(true)} actions={<ViewToggle value={trendView} onChange={setTrendView}/>}>
         {trendView === 'table' ? <DailyTable rows={daily} onSelect={setSelectedDate}/> : <div className="stats-chart-lg"><ResponsiveContainer width="100%" height="100%"><ComposedChart data={daily} onClick={(event: any) => event?.activePayload?.[0] && setSelectedDate(event.activePayload[0].payload.date)}><CartesianGrid strokeDasharray="3 3" vertical={false}/><XAxis dataKey="shortLabel" minTickGap={22}/><YAxis tickFormatter={(value: number) => `${Math.round(value / 60)}h`}/><Tooltip content={<ChartTooltip/>}/><Legend/><Bar dataKey="actual" name="实际" fill="#2563eb" radius={[6,6,0,0]}/><Line type="monotone" dataKey="planned" name="计划" stroke="#94a3b8" strokeWidth={2} dot={false}/><Line type="monotone" dataKey="movingAverage" name="7日均值" stroke="#8b5cf6" strokeWidth={2} dot={false}/></ComposedChart></ResponsiveContainer></div>}
