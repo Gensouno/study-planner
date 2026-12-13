@@ -104,6 +104,17 @@ async ({next, event, edited, worker, restart}) => {
       check(Math.abs(toolbar.getBoundingClientRect().top) < 1 &&
         parseFloat(getComputedStyle($('.page-heading')).opacity) === 1 &&
         getComputedStyle($('.mac-toolbar-glass')).pointerEvents === 'none', 'sticky glass toolbar')
+      const scroller = document.scrollingElement
+      check(getComputedStyle(scroller).overscrollBehaviorY === 'none' &&
+        getComputedStyle($('.sidebar > nav')).overscrollBehaviorY === 'none', 'no vertical scroll elasticity')
+      const still = () => Math.abs(toolbar.getBoundingClientRect().top) < 1 &&
+        Math.abs(sidebar.getBoundingClientRect().top) < 1
+      window.scrollBy({ top: -100000, behavior: 'instant' })
+      await wait(() => window.scrollY === 0, 'top edge')
+      check(still(), 'chrome aligned at top edge')
+      window.scrollBy({ top: 100000, behavior: 'instant' })
+      await wait(() => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop < 2, 'bottom edge')
+      check(window.scrollY > 0 && still(), 'chrome aligned at bottom edge')
       const action = $('.topbar-actions [aria-label*="计划"]')
       const rect = action.getBoundingClientRect()
       check(action.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)), 'toolbar actions still clickable')

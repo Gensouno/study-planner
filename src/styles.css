@@ -2645,7 +2645,11 @@ body{
 html.mac-window,
 .mac-window body,
 .mac-window #root { overflow-x: clip; }
-html.mac-window { scroll-padding-top: calc(60px / var(--ui-zoom, 1)); }
+html.mac-window {
+  overscroll-behavior-y: none;
+  scroll-padding-top: calc(60px / var(--ui-zoom, 1));
+}
+.mac-shell .sidebar > nav { overscroll-behavior-y: none; }
 
 .mac-shell .topbar {
   height: var(--mac-toolbar-height);
@@ -2679,9 +2683,9 @@ html.mac-window { scroll-padding-top: calc(60px / var(--ui-zoom, 1)); }
 .mac-toolbar-glass::after {
   content: '';
   background: linear-gradient(
-    color-mix(in srgb, var(--bg) 94%, transparent),
-    color-mix(in srgb, var(--bg) 85%, transparent) 48%,
-    color-mix(in srgb, var(--bg) 36%, transparent) 78%,
+    color-mix(in srgb, var(--bg) 75%, transparent),
+    color-mix(in srgb, var(--bg) 61%, transparent) 48%,
+    color-mix(in srgb, var(--bg) 23%, transparent) 78%,
     transparent
   );
 }
