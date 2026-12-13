@@ -1,11 +1,14 @@
 async ({next, event, edited, worker, restart}) => {
   const report = [location.href, navigator.userAgent]
-  const finish = ok => window.__TAURI_INTERNALS__.invoke('verdict', {ok,result:report.join(' | ')})
+  const finish = () => { document.title='WK-RESULT:'+report.join(' | ') }
+  window.saved=[]
+  window.printRequests=0
+  window.alert=message=>report.push('alert: '+message)
   const $ = s => document.querySelector(s)
   const pause = ms => new Promise(resolve=>setTimeout(resolve,ms))
   const check = (ok,label)=>{ if(!ok) throw Error(label); report.push(label) }
   const wait = async (fn,label) => {
-    for(let i=0;i<65;i++) {const result=await fn(); if(result) return result; await pause(60)}
+    for(let start=Date.now();Date.now()-start<6000;) {const result=await fn(); if(result) return result; await pause(60)}
     throw Error('timeout: '+label)
   }
   const click = async (s,label=s) => {
@@ -45,6 +48,16 @@ async ({next, event, edited, worker, restart}) => {
       await button('确认覆盖')
       const data=await wait(async()=>{const d=await read();return d?.assignments[0]?.title==='合成练习'&&d},'save')
       check(data.planVersions[0].id===next.planVersions[0].id && data.conflictBackups.length===1,'JSON + history')
+      await button('导出 JSON')
+      await wait(()=>window.saved.includes('json'),'json output')
+      await nav('导出')
+      for (const [name,ext] of [['统计 CSV','csv'],['下载 ICS','ics'],['HTML','html'],['月历 PNG','png']]) {
+        await button(name)
+        await wait(()=>window.saved.includes(ext),name)
+      }
+      await button('月历 PDF')
+      await wait(()=>window.printRequests===1,'print IPC')
+      check($('#desktop-report').shadowRoot.textContent.includes('合成练习'),'JSON CSV ICS HTML PNG + print DOM/IPC')
       await nav('月历')
       await wait(()=>$('.calendar-cell'),'月历')
       await button('周')
@@ -73,9 +86,9 @@ async ({next, event, edited, worker, restart}) => {
       await pause(1150)
     }
     report.push('PASS')
-    await finish(true)
+    finish()
   } catch(e) {
-    report.push(String(e), document.body.innerText.slice(-400))
-    await finish(false)
+    report.push(String(e), String(window.saved), document.body.innerText.slice(-210))
+    finish()
   }
 }

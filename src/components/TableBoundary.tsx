@@ -1,3 +1,4 @@
+import { saveDocument } from '../platform/documents'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useApp } from '../AppContext'
 import { tableHistory, type TableHistory } from '../lib/use-local-plan-api'
@@ -32,11 +33,7 @@ export function TableBoundary({ children }: { children: ReactNode }) {
   </>
 
   function download() {
-    const link = document.createElement('a')
-    link.href = URL.createObjectURL(new Blob([JSON.stringify(state)], { type: 'application/json' }))
-    link.download = '学习计划-未同步-' + Date.now() + '.json'
-    link.click()
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    void saveDocument('学习计划-未同步-' + Date.now() + '.json', new Blob([JSON.stringify(state)], { type: 'application/json' }))
   }
   function reload() {
     if (tables.mode === 'offline') return window.location.reload()

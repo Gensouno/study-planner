@@ -1,3 +1,5 @@
+import { printDesktop } from '../platform/documents'
+import { desktop } from '../platform/desktop'
 import { useEffect, useMemo, useState } from 'react'
 import {
   Activity, AlertTriangle, BarChart3, CalendarDays, CheckCircle2, ChevronRight, Download,
@@ -416,6 +418,7 @@ export function StatsPage({ onOpenReplan, tutorialMode = false, onTutorialExpand
   const rangeLabel = preset === 'today' ? '今日' : preset === '7d' ? '近7天' : preset === 'week' ? '本周' : preset === 'all' ? '全部计划' : `${fmtDate(range.start, 'M.d')}—${fmtDate(range.end, 'M.d')}`
 
   const openStatisticsReport = () => {
+    if (desktop) return void printDesktop(buildStatisticsReportHtml(state, range))
     const reportWindow = window.open('', '_blank')
     if (!reportWindow) {
       setReportNotice('浏览器阻止了报告窗口，请允许本站打开新窗口后重试。')

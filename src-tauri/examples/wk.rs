@@ -1,12 +1,41 @@
 // Test-only executable. It cannot open the shipping application's data store.
 #[path = "../src/shell.rs"]
 mod shell;
-use tauri::webview::PageLoadEvent;
+use tauri::{webview::PageLoadEvent, Manager};
+#[path = "../src/documents.rs"]
+mod documents;
+
+// Exercise the production IPC parser and atomic writer without opening a
+// save panel on a user's desktop. The only destination is a temporary folder.
+#[tauri::command]
+fn save_document(
+    window: tauri::WebviewWindow,
+    request: tauri::ipc::Request<'_>,
+) -> Result<bool, String> {
+    let (name, bytes) = documents::document(&request)?;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(name);
+    documents::write_export(&path, bytes).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    let ext = path.extension().unwrap().to_str().unwrap();
+    match ext {
+        "png" => assert!(bytes.starts_with(b"\x89PNG")),
+        "json" => {
+            let text = std::str::from_utf8(bytes).unwrap();
+            assert!(text.contains("合成单元") && !text.contains("access_token"));
+        }
+        "ics" => assert!(std::str::from_utf8(bytes)
+            .unwrap()
+            .contains("BEGIN:VCALENDAR")),
+        _ => {}
+    }
+    window.eval(format!("window.saved.push('{ext}')")).unwrap();
+    Ok(true)
+}
 
 #[tauri::command]
-fn verdict(app: tauri::AppHandle, ok: bool, result: String) {
-    println!("{result}");
-    app.exit(if ok { 0 } else { 1 });
+fn print_report(window: tauri::WebviewWindow) {
+    window.eval("window.printRequests++").unwrap();
 }
 
 fn main() {
@@ -16,11 +45,18 @@ fn main() {
     context.config_mut().app.windows[0].profile_identifier = Some(*b"study-smoke-0001");
     let script = std::io::read_to_string(std::io::stdin()).unwrap();
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![verdict])
+        .invoke_handler(tauri::generate_handler![save_document, print_report])
         .setup(move |app| {
             shell::window(app)?
                 .visible(false)
                 .focused(false)
+                .on_document_title_changed(|w, title| {
+                    if let Some(result) = title.strip_prefix("WK-RESULT:") {
+                        println!("{result}");
+                        w.app_handle()
+                            .exit(if result.ends_with("PASS") { 0 } else { 1 });
+                    }
+                })
                 .on_page_load(move |window, event| {
                     if event.event() == PageLoadEvent::Finished {
                         window.eval(&script).unwrap();

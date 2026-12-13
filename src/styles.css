@@ -2532,3 +2532,9 @@ body{
   .calendar-task-settings .task-detail-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .calendar-task-settings .modal-footer .modal-actions { grid-template-columns: max-content minmax(0, 1fr); }
 }
+
+#desktop-report { display: none; }
+@media print {
+  body:has(> #desktop-report) > :not(#desktop-report) { display: none !important; }
+  #desktop-report { display: block; }
+}

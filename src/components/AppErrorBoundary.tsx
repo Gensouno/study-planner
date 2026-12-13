@@ -1,3 +1,4 @@
+import { saveDocument } from '../platform/documents'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { AlertTriangle, Download, RotateCcw } from 'lucide-react'
 
@@ -16,12 +17,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
 
   private downloadDiagnostics = () => {
     const content = localStorage.getItem('study-planner:last-crash') ?? JSON.stringify({ message: this.state.error?.message, occurredAt: new Date().toISOString() }, null, 2)
-    const url = URL.createObjectURL(new Blob([content], { type: 'application/json' }))
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `study-planner-error-${new Date().toISOString().slice(0, 10)}.json`
-    link.click()
-    URL.revokeObjectURL(url)
+    void saveDocument(`study-planner-error-${new Date().toISOString().slice(0, 10)}.json`, new Blob([content], { type: 'application/json' }))
   }
 
   private openRecovery = () => {
