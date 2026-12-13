@@ -1,9 +1,11 @@
 # 工程进度 · 2026-12-13
+当前停在阶段 1 测试版，版本 v0.10.0-alpha.1，分支 docs/macos-acceptance；本地 main 为已测试的阶段 0，未将部分验收的预览版合入。下次先查 git status -sb、git log --oneline -10、git branch -vv、git remote -v 和实际 Fork 权限。不得重复导入基线或擅自开启阶段 2。
+
 授权：阶段 0 和 1，公开 Fork 并推送审核后的源码；未授权 Release、真实迁移、替换客户端或阶段 2。
-- B01：基线 dd76d09 / v0.9.3-fork.1，本机快照与 Git bundle 可恢复。测试见 ../TESTING.md。无凭据模式扫描命中，第三方 JS 锁文件许可已核对，保留 AGPL-3.0-or-later、原版权及修改说明。
+- B01：基线 dd76d09 / v0.9.3-fork.1，本机快照与 Git bundle 可恢复。测试见 ../TESTING.md。常见密钥模式扫描无命中，第三方 JS 锁文件许可已核对，保留 AGPL-3.0-or-later、原版权及修改说明。
 - B02：docs/project-charter 合入指导包 8 个文件与项目规则；原工作区没有项目 AGENTS.md，不改全局规则。
 - GitHub：upstream 已读取。当前未找到用户 Fork，连接工具无创建 Fork 接口，等待创建。未推送、未发布。
-- M01：封装，独立前端模式与本地存储；M02：WKWebView 验证与归档。未开始后续阶段。
+- B02 7131564；M01 c1ebc33；M02 af387c5；M03 e4769b4；M04 4cf24b0；M05 c7c049a。验收记录见 [报告](ACCEPTANCE-macos-alpha.md)。
 - M01：feat/tauri-macos，桌面离线壳及独立存储。WK 原生双进程验收已验证 JSON 导入、历史、月周历、目标、统计热力图、编辑、排期 Worker、重启计时与暂停。首次预编译因桌面资源尚未生成而失败，补齐独立构建后通过。文件导出与打印待 M02。
 - M02：feat/macos-documents（前置 M01 c1ebc33），仅主窗口文档保存与打印命令。测试宿主宏重名与按钮文案定位已修正。Rust 3 项、clippy、类型、Web 13 项及真实 WK 双进程测试通过；打印在请求边界使用测试接收器，未操作系统面板。
 - M03：test/macos-acceptance，Chrome 已完全退出、开发端口及原计划服务未运行时实启原生包，核对原 UI。隐藏测试窗口首次重测超时；仅测试宿主禁用后台节流并输出步骤，限制出站 TCP/UDP 后 WK 双进程重启通过。CLI 自动补全 Cargo 依赖空特性列表。
