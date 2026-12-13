@@ -37,3 +37,4 @@
 - U03：feat/macos-sidebar，按指定范围实现 macOS 一体式侧栏和系统窗口控制；可调宽、完全折叠、底部设置。版本 0.10.0-alpha.3，保持独立版标识、存储与业务功能。验收见 TESTING.md，未开启下一阶段。
 - U04：feat/macos-frosted-topbar，独立版共用顶栏在滚动时固定，渐弱毛玻璃仅作用于背景；0.10.0-alpha.4。侧栏布局和计划数据不变。
 - U05：fix/macos-scroll-edges，降低顶栏底色不透明度并禁用滚动边界回弹；0.10.0-alpha.5。学习数据及原有滚动、侧栏和顶栏操作不变。
+- U06：fix/macos-content-elasticity，正文使用独立滚动区，恢复区内边缘弹性，系统窗口、侧栏和顶栏不参与回弹；0.10.0-alpha.6。

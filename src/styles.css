@@ -2641,17 +2641,29 @@ body{
 .mac-sidebar-resize:focus-visible::after,
 .mac-shell[data-sidebar-resizing] .mac-sidebar-resize::after { background: var(--primary); }
 .mac-shell[data-sidebar-resizing] { cursor: col-resize; user-select: none; }
-/* Clip sideways overflow without creating a scrolling ancestor for the sticky toolbar. */
+/* The document and chrome stay still; only the right-hand scrolling box
+   accepts vertical elasticity. Its content can pass under the glass. */
 html.mac-window,
 .mac-window body,
 .mac-window #root { overflow-x: clip; }
-html.mac-window {
-  overscroll-behavior-y: none;
-  scroll-padding-top: calc(60px / var(--ui-zoom, 1));
-}
+html.mac-window { overscroll-behavior-y: none; }
+html.mac-window:has(.mac-shell) { overflow: hidden; }
 .mac-shell .sidebar > nav { overscroll-behavior-y: none; }
+.mac-shell .main-area { position: relative; height: 100dvh; }
+.mac-page-scroll {
+  position: absolute;
+  inset: 0;
+  padding-top: var(--mac-toolbar-height);
+  scroll-padding-top: var(--mac-toolbar-height);
+  overflow: hidden auto;
+  overscroll-behavior-y: contain;
+}
+.mac-page-scroll:focus-visible { outline-offset: -2px; }
+.mac-window:has(.modal-backdrop) .mac-page-scroll { overflow-y: hidden; }
 
 .mac-shell .topbar {
+  position: absolute;
+  inset: 0 0 auto;
   height: var(--mac-toolbar-height);
   min-height: 0;
   padding: 0 21px;
@@ -2701,5 +2713,8 @@ html.mac-window {
 .mac-window .focus-exit-button { top: calc(54px / var(--ui-zoom, 1)); }
 @media print {
   .mac-shell, .mac-shell.mac-sidebar-hidden { display: block; }
+  html.mac-window:has(.mac-shell) { overflow: visible; }
+  .mac-shell .main-area { height: auto; }
+  .mac-page-scroll { position: static; overflow: visible; padding: 0; }
   .mac-sidebar-toggle, .mac-utility-drag { display: none; }
 }

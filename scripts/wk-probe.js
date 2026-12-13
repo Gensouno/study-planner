@@ -99,29 +99,34 @@ async ({next, event, edited, worker, restart}) => {
         check(Math.abs($('.sidebar').getBoundingClientRect().height - innerHeight) < 2, 'viewport '+scale)
       }
       const toolbar = $('.main-area > .topbar')
-      window.scrollTo({ top: 420, behavior: 'instant' })
-      await wait(() => window.scrollY >= 200, 'settings scrolled')
-      check(Math.abs(toolbar.getBoundingClientRect().top) < 1 &&
+      const scroller = $('.mac-page-scroll')
+      const scroll = top => scroller.scrollTo({ top, behavior: 'instant' })
+      scroll(420)
+      await wait(() => scroller.scrollTop >= 200, 'settings scrolled')
+      check(window.scrollY === 0 && !scroller.contains(toolbar) && !scroller.contains(sidebar) &&
         parseFloat(getComputedStyle($('.page-heading')).opacity) === 1 &&
-        getComputedStyle($('.mac-toolbar-glass')).pointerEvents === 'none', 'sticky glass toolbar')
-      const scroller = document.scrollingElement
-      check(getComputedStyle(scroller).overscrollBehaviorY === 'none' &&
-        getComputedStyle($('.sidebar > nav')).overscrollBehaviorY === 'none', 'no vertical scroll elasticity')
+        getComputedStyle($('.mac-toolbar-glass')).pointerEvents === 'none', 'chrome outside main scroll')
+      check(getComputedStyle(scroller).overscrollBehaviorY === 'contain' &&
+        getComputedStyle(document.scrollingElement).overscrollBehaviorY === 'none' &&
+        getComputedStyle($('.sidebar > nav')).overscrollBehaviorY === 'none', 'elasticity only in main scroll')
       const still = () => Math.abs(toolbar.getBoundingClientRect().top) < 1 &&
         Math.abs(sidebar.getBoundingClientRect().top) < 1
-      window.scrollBy({ top: -100000, behavior: 'instant' })
-      await wait(() => window.scrollY === 0, 'top edge')
+      scroll(0)
+      await wait(() => scroller.scrollTop === 0, 'top edge')
       check(still(), 'chrome aligned at top edge')
-      window.scrollBy({ top: 100000, behavior: 'instant' })
+      scroll(100000)
       await wait(() => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop < 2, 'bottom edge')
-      check(window.scrollY > 0 && still(), 'chrome aligned at bottom edge')
+      check(scroller.scrollTop > 0 && still() && window.scrollY === 0, 'chrome aligned at bottom edge')
       const action = $('.topbar-actions [aria-label*="计划"]')
       const rect = action.getBoundingClientRect()
       check(action.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)), 'toolbar actions still clickable')
       await click('.mac-sidebar-toggle')
-      check(Math.abs(toolbar.getBoundingClientRect().top) < 1 && Math.abs(toolbar.getBoundingClientRect().left) < 1, 'sticky toolbar with sidebar hidden')
+      check(Math.abs(toolbar.getBoundingClientRect().top) < 1 && Math.abs(toolbar.getBoundingClientRect().left) < 1, 'fixed toolbar with sidebar hidden')
       await click('.mac-sidebar-toggle')
-      window.scrollTo({ top: 0, behavior: 'instant' })
+      await nav('月历')
+      await wait(() => $('.calendar-cell'), 'calendar after scroll')
+      await wait(() => scroller.scrollTop === 0 && window.scrollY === 0, 'navigation resets content scroll')
+      await nav('设置')
       const input=await wait(()=>$('input[accept="application/json"]'),'file')
       const upload = plan => {
         const files=new DataTransfer()
@@ -134,8 +139,10 @@ async ({next, event, edited, worker, restart}) => {
       await wait(()=>report.some(s=>s.includes('不支持该备份版本')),'reject future schema')
       check((await read())?.dataRevision===prior?.dataRevision,'invalid input unchanged')
       upload(next)
+      await wait(() => getComputedStyle(scroller).overflowY === 'hidden', 'dialog locks content scroll')
       await button('确认覆盖')
       const data=await wait(async()=>{const d=await read();return d?.assignments[0]?.title==='合成练习'&&d},'save')
+      await wait(() => getComputedStyle(scroller).overflowY === 'auto', 'dialog releases content scroll')
       check(data.planVersions[0].id===next.planVersions[0].id && data.conflictBackups.length===1,'JSON + history')
       upload(next)
       await button('确认覆盖')
