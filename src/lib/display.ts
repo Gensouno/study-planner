@@ -1,3 +1,5 @@
+import { desktop } from '../platform/desktop'
+
 // Device preferences never enter plan history, exports or cloud sync.
 const key = 'study-planner:display:v1'
 export const zoomSteps = [80, 90, 100, 110, 120, 125]
@@ -9,14 +11,14 @@ export const fonts = [
   { id: 'song', name: '宋体', family: '"Songti SC", STSong, SimSun, serif' },
   { id: 'kai', name: '楷体', family: '"Kaiti SC", STKaiti, KaiTi, cursive' },
 ]
-export const defaultDisplay = { zoom: 100, text: 100, font: 'default' }
+export const defaultDisplay = { zoom: desktop ? 90 : 100, text: 100, font: 'default' }
 export type Display = typeof defaultDisplay
 
 export function loadDisplay(): Display {
   try {
     const value = JSON.parse(localStorage.getItem(key) ?? '{}')
     return {
-      zoom: zoomSteps.includes(value.zoom) ? value.zoom : 100,
+      zoom: zoomSteps.includes(value.zoom) ? value.zoom : defaultDisplay.zoom,
       text: textSteps.includes(value.text) ? value.text : 100,
       font: fonts.some(f => f.id === value.font) ? value.font : 'default',
     }

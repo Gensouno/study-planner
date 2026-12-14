@@ -32,6 +32,11 @@ async ({next, event, edited, worker, restart}) => {
   })
   try {
     await wait(()=>$('nav'),'启动')
+    const welcome = $('.tutorial-offer-copy')?.closest('[role="dialog"]')
+    if (welcome) {
+      welcome.querySelector('button[aria-label="关闭"]').click()
+      await wait(() => !$('.tutorial-offer-copy'), '关闭首次运行教程提示')
+    }
     check(location.protocol==='tauri:' && !navigator.serviceWorker?.controller,'WK / local')
     check(document.title === '序进XUJIN', 'new window title')
     await wait(() => {
@@ -103,9 +108,12 @@ async ({next, event, edited, worker, restart}) => {
       check(sidebarBrand().dataset.layout === 'right', 'brand layout persisted')
       check(resize().getAttribute('aria-valuenow') === '328', 'sidebar width persisted')
       resize().dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))
-      await widthAt(244)
+      await widthAt(184)
     } else {
       await setSidebar(false)
+      await widthAt(184)
+      check(!localStorage.getItem('study-planner:display:v1') &&
+        document.documentElement.style.getPropertyValue('--ui-zoom') === '0.9', 'first-launch sidebar and zoom')
       const expandedLeft = mainLeft()
       const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
       const checkMidpoint = async closed => {
@@ -158,7 +166,7 @@ async ({next, event, edited, worker, restart}) => {
       await click('.display-sample button')
       check(document.documentElement.style.fontSize === '100%' &&
         !document.documentElement.style.fontFamily &&
-        document.documentElement.style.getPropertyValue('--ui-zoom') === '1', 'reset display')
+        document.documentElement.style.getPropertyValue('--ui-zoom') === '0.9', 'reset display')
     } else {
       await nav('设置')
       const planName = sidebarBrand().querySelector('small').textContent

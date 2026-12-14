@@ -2,8 +2,8 @@ import { useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import { PanelLeft } from 'lucide-react'
 
 const key = 'study-planner:mac-sidebar:v1'
-const initial = { width: 244, collapsed: false }
 const minWidth = 184
+const initial = { width: minWidth, collapsed: false }
 const maxWidth = 328
 const clampWidth = (width: number) => Math.round(Math.min(maxWidth, Math.max(minWidth, width)))
 

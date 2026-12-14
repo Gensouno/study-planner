@@ -22,9 +22,12 @@ next.conflictBackups = [JSON.stringify(before)]
 const worker = readdirSync('dist-desktop/assets').find(name=>name.startsWith('proposal.worker-'))
 const probe = readFileSync('scripts/wk-probe.js','utf8')
 const edited = '验收-' + randomUUID().slice(0,8)
+const profile = randomUUID().replaceAll('-', '').slice(0, 16)
 for (const restart of [false,true]) {
   const input = '(' + probe + ')(' + JSON.stringify({next,event,edited,worker,restart}) + ')'
-  const run = spawnSync('src-tauri/target/release/examples/wk',[],{input,encoding:'utf8',timeout:55000})
+  const run = spawnSync('src-tauri/target/release/examples/wk',[],{
+    input, encoding:'utf8', timeout:55000, env:{ ...process.env, XUJIN_WK_TEST_PROFILE:profile },
+  })
   console.log(run.status,run.stdout,run.stderr)
   if(run.status!==0 || !run.stdout.startsWith('PASS | ')) process.exit(1)
 }

@@ -82,7 +82,14 @@ fn main() {
     assert!(!tauri::is_dev(), "use --features custom-protocol");
     let mut context = tauri::generate_context!();
     context.config_mut().identifier.push_str(".acceptance");
-    context.config_mut().app.windows[0].profile_identifier = Some(*b"study-smoke-0001");
+    let profile =
+        std::env::var("XUJIN_WK_TEST_PROFILE").unwrap_or_else(|_| "study-smoke-0001".into());
+    context.config_mut().app.windows[0].profile_identifier = Some(
+        profile
+            .as_bytes()
+            .try_into()
+            .expect("16-byte WK test profile"),
+    );
     let script = std::io::read_to_string(std::io::stdin()).unwrap();
     let builder = tauri::Builder::default();
     #[cfg(target_os = "macos")]

@@ -17,6 +17,7 @@ it('stores device-only zoom, type size and font and restores the original style'
   expect(style.fontSize).toBe('120%')
   expect(style.fontFamily).toContain('Songti')
   applyDisplay(defaultDisplay)
+  expect(style.getPropertyValue('--ui-zoom')).toBe('1')
   expect(style.fontFamily).toBe('')
   expect(style.fontSize).toBe('100%')
 })
