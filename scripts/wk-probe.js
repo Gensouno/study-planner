@@ -32,6 +32,12 @@ async ({next, event, edited, worker, restart}) => {
   try {
     await wait(()=>$('nav'),'启动')
     check(location.protocol==='tauri:' && !navigator.serviceWorker?.controller,'WK / local')
+    check(document.title === '序进', 'new window title')
+    const brand = await wait(() => {
+      const img = $('.brand-mark-xujin img')
+      return img?.complete && img.naturalWidth === 192
+    }, 'brand image')
+    check(brand && $('.brand strong').textContent === '序进', 'XUJIN in sidebar')
     const sidebar = $('#planner-sidebar')
     check(!$('.sidebar a[href*="github.com"]') &&
       $('.sidebar-bottom [aria-label="设置"]') && !$('.sidebar > nav [aria-label="设置"]'), 'sidebar navigation')
