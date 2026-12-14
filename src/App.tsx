@@ -1121,7 +1121,7 @@ export default function App() {
 
 
 
-  if (!ready || !authResolved || !tutorialBootReady || dataSwitching) return <div className="loading-screen"><div className="spinner"/><p>{dataSwitching ? '正在安全切换数据空间……' : '正在载入学习计划……'}</p></div>
+  if (!ready || !authResolved || !tutorialBootReady || dataSwitching) return <div className="loading-screen"><div className="spinner"/><p>{dataSwitching ? '正在安全切换数据空间……' : '正在载入序进……'}</p></div>
 
   if (page === 'timer') return (
     <Suspense fallback={<div className="loading-screen"><div className="spinner"/><p>正在载入专注计时……</p></div>}>
@@ -1146,7 +1146,7 @@ export default function App() {
       <aside id="planner-sidebar" {...(macCollapsed ? { inert: '' } : {})} aria-hidden={macCollapsed || undefined}
         className={`sidebar ${mobileNav ? 'sidebar-mobile-open' : ''}`}>
         {desktop && <div className="mac-sidebar-head" data-tauri-drag-region aria-hidden="true"/>}
-        <div className="brand"><div className="brand-mark"><CheckCircle2 size={22}/></div><div><strong>学习计划</strong><small>{state.settings.planName}</small></div></div>
+        <div className="brand"><div className="brand-mark brand-mark-xujin"><img src={import.meta.env.BASE_URL + 'pwa-192x192.png'} alt="" width={40} height={40}/></div><div><strong>序进</strong><small>{state.settings.planName}</small></div></div>
         <nav aria-label="主导航">
           {(desktop ? navItems.filter(item => item.id !== 'settings') : navItems).map(navButton)}
         </nav>

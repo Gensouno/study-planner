@@ -1,20 +1,24 @@
-# Study Planner
+# 序进 · XUJIN
+
+<img src="docs/images/xujin.png" width="112" alt="序进 XUJIN 液态玻璃图标">
+
+一个把长线目标拆成每日行动的学习规划器。
 
 本项目为 [yhwlwl/study-planner](https://github.com/yhwlwl/study-planner) 的非官方衍生版。2026-12-13 归档本地表格、任务、日历、统计与启动器修改。保留原版权及 [AGPL-3.0-or-later](LICENSE)。
 
-## macOS 本地测试版 · 0.10.0-alpha.10
+## macOS 本地测试版 · 0.10.0-alpha.11
 
 用窗口顶部的侧栏按钮收起或展开。侧栏完全收起时，展开键在红黄绿按钮右侧。拖动侧栏右边缘可调宽度，双击边缘恢复默认宽度。设置固定在侧栏底部。点红色按钮只关闭窗口，点击 Dock 图标重新打开；⌘Q 完全退出。
 
 进入「设置 → 显示」，可以分别调整界面缩放（80%–125%）、文字大小（90%–130%）及字体。下方示例即时更新。「重置缩放和字体」不会改变颜色模式。显示偏好只保存在当前设备的应用或浏览器中，不随计划导出。
 
-新安装不会自动导入 Chrome 表格；迁移前先备份两端。开发需要 Xcode Command Line Tools、Rust stable 和 Node/npm。执行 `npm ci`，再执行 `npm run desktop:build`，输出在 `src-tauri/target/release/bundle/{macos,dmg}`。开发调试为 `npm run desktop:dev`。未使用 Developer ID 或公证；不提供绕过系统安全限制的安装方式。
+从「学习计划」升级而来的本机独立版保留原数据，无需重新导入。全新安装不会自动导入 Chrome 表格；迁移前先备份两端。开发需要 Xcode Command Line Tools、Rust stable 和 Node/npm。执行 `npm ci`，再执行 `npm run desktop:build`，输出在 `src-tauri/target/release/bundle/{macos,dmg}`。开发调试为 `npm run desktop:dev`。未使用 Developer ID 或公证；不提供绕过系统安全限制的安装方式。
 
 [进度](docs/PROGRESS.md) · [验收报告](docs/ACCEPTANCE-macos-alpha.md) · [路线](ROADMAP.md) · [架构](ARCHITECTURE.md) · [决策](DECISIONS.md) · [验证](TESTING.md) · [迁移与回退](MIGRATION.md) · [变更](CHANGELOG.md)
 
 ## 日常入口与旧版区别
 
-打开「应用程序 → 学习计划」，在「设置 → 数据与恢复」导出当前 JSON。切换后，旧表格和 [Chrome 版批量命令](docs/local-plan-api.md) 不再更新独立版。请勿在两个版本同时维护正式计划。下文为上游说明。
+打开「应用程序 → 序进」，在「设置 → 数据与恢复」导出当前 JSON。切换后，旧表格和 [Chrome 版批量命令](docs/local-plan-api.md) 不再更新独立版。请勿在两个版本同时维护正式计划。下文为上游说明。
 
 > **An adaptive, execution-aware study planner for long-term goals. It combines batch task intake with minimal-disturbance schedule repair: collect first, schedule once, then keep repairing the plan as reality changes — with deadline/capacity constraints, manual/locked-task protection, multiple scheduling proposals, plan diff & impact analysis, explainable conflict resolution, preview-before-apply, and plan version restore.**
 

@@ -10,24 +10,24 @@ use tauri::{
 
 pub fn chinese_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     let about = AboutMetadata {
-        name: Some("学习计划".into()),
+        name: Some("序进".into()),
         version: Some(app.package_info().version.to_string()),
         ..Default::default()
     };
     let application = Submenu::with_items(
         app,
-        "学习计划",
+        "序进",
         true,
         &[
-            &Native::about(app, Some("关于学习计划"), Some(about))?,
+            &Native::about(app, Some("关于序进"), Some(about))?,
             &Native::separator(app)?,
             &Native::services(app, Some("服务"))?,
             &Native::separator(app)?,
-            &Native::hide(app, Some("隐藏学习计划"))?,
+            &Native::hide(app, Some("隐藏序进"))?,
             &Native::hide_others(app, Some("隐藏其他"))?,
             &Native::show_all(app, Some("全部显示"))?,
             &Native::separator(app)?,
-            &Native::quit(app, Some("退出学习计划"))?,
+            &Native::quit(app, Some("退出序进"))?,
         ],
     )?;
     let file = Submenu::with_items(

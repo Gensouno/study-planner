@@ -61,3 +61,7 @@ sandbox-exec -p '(version 1) (allow default) (deny network-outbound (remote tcp)
 ## 0.10.0-alpha.10 · 侧栏过渡
 - typecheck、桌面构建、隔离 WK 双进程通过。核对收起与展开中间帧正文和侧栏边缘对齐、折叠不可交互、重启状态及宽度持久化。
 - 隔离 Chromium 观察了展开、中间帧、完全收起、反向切换和减弱动态效果。APP/DMG 完整校验、备份并安装，主窗口启动通过。
+
+## 0.10.0-alpha.11 · 序进品牌
+- typecheck、Web 构建及体积门禁、本地离线构建、隔离 WK 双进程通过。验证侧栏、窗口标题、中文菜单、长短页与现有存储行为。
+- APP/DMG 完整校验并比对挂载内容。安装前备份旧包和 WebKit 存储；新名称使用同一标识。安装后核对新图标、菜单和原计划正常可见。

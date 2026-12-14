@@ -22,7 +22,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("无法启动学习计划")
+        .expect("无法启动序进")
         .run(shell::on_run_event);
 }
 

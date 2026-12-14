@@ -8,11 +8,11 @@ import { Modal } from './Modal'
 function WaitingForWindow() {
   useEffect(() => {
     const title = document.title
-    document.title = '学习计划 · 等待接续'
+    document.title = '序进 · 等待接续'
     return () => { document.title = title }
   }, [])
   return <div className="loading-screen table-window-wait" role="status">
-    <h2>学习计划已在另一个窗口打开</h2>
+    <h2>序进已在另一个窗口打开</h2>
     <p>请从 Chrome 的「窗口」菜单切回原窗口。关闭原窗口后，这里会自动连接。</p>
   </div>
 }
@@ -22,7 +22,7 @@ export function TableBoundary({ children }: { children: ReactNode }) {
   const { state, tables, ready } = useApp()
   const [history, setHistory] = useState<TableHistory[]>()
   if (tables.mode === 'locked') return <WaitingForWindow />
-  if (tables.mode === 'loading') return <div className="loading-screen"><div className="spinner"/><p>正在载入学习计划……</p></div>
+  if (tables.mode === 'loading') return <div className="loading-screen"><div className="spinner"/><p>正在载入序进……</p></div>
   if (tables.mode === 'synced' || tables.mode === 'saving') return <>{children}</>
   if (tables.mode === 'offline' && ready) return <>
     <aside className="local-offline-notice" aria-label="离线模式">

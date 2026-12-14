@@ -2750,3 +2750,7 @@ html.mac-window:has(.mac-shell) { overflow: hidden; }
   .mac-page-scroll > .page-content { min-height: 0; }
   .mac-sidebar-toggle, .mac-utility-drag { display: none; }
 }
+
+/* The artwork already includes the glass tile and its own clear padding. */
+.brand .brand-mark-xujin { background: transparent; box-shadow: none; }
+.brand-mark-xujin img { display: block; width: 100%; height: 100%; }

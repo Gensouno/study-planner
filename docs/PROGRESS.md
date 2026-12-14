@@ -43,3 +43,4 @@
 - U09：fix/macos-short-page-bounce，共用正文滚动区在短页保留最小滚动距离，以启用 WebKit 区内回弹。不改变长页、窗口、侧栏和顶栏的滚动范围；0.10.0-alpha.8。
 - U10：fix/macos-chinese-menu，macOS 原生菜单使用简体中文标签，保留系统命令角色、窗口生命周期与快捷键。0.10.0-alpha.9。
 - U11：feat/macos-sidebar-animation，250 毫秒侧栏折叠/展开过渡，正文和开关同步；折叠后保留零占位，拖动调宽与减弱动态效果不走动画。0.10.0-alpha.10。
+- U12：feat/xujin-brand，按用户指定将应用和项目品牌更名「序进 · XUJIN」，同步 App/Dock、菜单及 Web/PWA。应用标识、存储路径、上游来源及许可保留。0.10.0-alpha.11。

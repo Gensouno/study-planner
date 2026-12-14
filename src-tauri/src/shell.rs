@@ -10,7 +10,12 @@ pub fn window(app: &tauri::App) -> tauri::Result<WebviewWindowBuilder<'_, tauri:
         WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
             .on_navigation(local)
             .on_new_window(|url, _| {
-                if url.as_str() == "https://github.com/yhwlwl/study-planner" {
+                if matches!(
+                    url.as_str(),
+                    "https://github.com/Gensouno/study-planner"
+                        | "https://github.com/Gensouno/xujin"
+                        | "https://github.com/yhwlwl/study-planner"
+                ) {
                     let _ = std::process::Command::new("/usr/bin/open")
                         .arg(url.as_str())
                         .status();
