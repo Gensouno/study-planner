@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "序进",
+  "productName": "序进XUJIN",
   "identifier": "io.github.gensouno.studyplanner",
   "build": {
     "beforeBuildCommand": "npm run build:desktop",
@@ -13,7 +13,7 @@
       {
         "label": "main",
         "create": false,
-        "title": "序进",
+        "title": "序进XUJIN",
         "titleBarStyle": "Overlay",
         "hiddenTitle": true,
         "trafficLightPosition": { "x": 16, "y": 30 },

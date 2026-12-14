@@ -52,11 +52,11 @@ fn assert_macos_menu(app: &tauri::App) -> tauri::Result<()> {
         .iter()
         .map(|item| item.as_submenu_unchecked().text())
         .collect::<tauri::Result<Vec<_>>>()?;
-    assert_eq!(titles, ["序进", "文件", "编辑", "显示", "窗口", "帮助"]);
+    assert_eq!(titles, ["序进XUJIN", "文件", "编辑", "显示", "窗口", "帮助"]);
     assert!(menu.get(WINDOW_SUBMENU_ID).is_some());
     assert!(menu.get(HELP_SUBMENU_ID).is_some());
     for (index, text) in [
-        (0, "退出序进"),
+        (0, "退出序进XUJIN"),
         (1, "关闭窗口"),
         (2, "粘贴"),
         (3, "切换全屏"),
@@ -102,7 +102,7 @@ fn main() {
                     if let Some(result) = title.strip_prefix("WK-RESULT:") {
                         println!("{result}");
                         w.app_handle()
-                            .exit(if result.ends_with("PASS") { 0 } else { 1 });
+                            .exit(if result.starts_with("PASS | ") { 0 } else { 1 });
                     }
                 })
                 .on_page_load(move |window, event| {

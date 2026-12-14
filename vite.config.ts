@@ -35,8 +35,8 @@ export default defineConfig(({ mode }) => ({
       registerType: 'prompt',
       includeAssets: ['favicon.svg', 'pwa-192x192.png', 'pwa-512x512.png'],
       manifest: {
-        name: '序进 · XUJIN',
-        short_name: '序进',
+        name: '序进XUJIN',
+        short_name: '序进XUJIN',
         description: '可动态调整、记录实际用时的个人学习计划工具',
         theme_color: '#f6f8fb',
         background_color: '#f6f8fb',

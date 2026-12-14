@@ -26,5 +26,5 @@ for (const restart of [false,true]) {
   const input = '(' + probe + ')(' + JSON.stringify({next,event,edited,worker,restart}) + ')'
   const run = spawnSync('src-tauri/target/release/examples/wk',[],{input,encoding:'utf8',timeout:55000})
   console.log(run.status,run.stdout,run.stderr)
-  if(run.status!==0 || !run.stdout.includes('PASS')) process.exit(1)
+  if(run.status!==0 || !run.stdout.startsWith('PASS | ')) process.exit(1)
 }

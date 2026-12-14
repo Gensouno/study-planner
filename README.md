@@ -1,12 +1,12 @@
-# 序进 · XUJIN
+# 序进XUJIN
 
-<img src="docs/images/xujin.png" width="112" alt="序进 XUJIN 极简黑白图标">
+<img src="docs/images/xujin.png" width="152" alt="序进 XUJIN 极简黑白图标">
 
 一个把长线目标拆成每日行动的学习规划器。
 
 本项目为 [yhwlwl/study-planner](https://github.com/yhwlwl/study-planner) 的非官方衍生版。2026-12-13 归档本地表格、任务、日历、统计与启动器修改。保留原版权及 [AGPL-3.0-or-later](LICENSE)。
 
-## macOS 本地测试版 · 0.10.0-alpha.12
+## macOS 本地测试版 · 0.10.0-alpha.13
 
 用窗口顶部的侧栏按钮收起或展开。侧栏完全收起时，展开键在红黄绿按钮右侧。拖动侧栏右边缘可调宽度，双击边缘恢复默认宽度。设置固定在侧栏底部。点红色按钮只关闭窗口，点击 Dock 图标重新打开；⌘Q 完全退出。
 
@@ -18,7 +18,7 @@
 
 ## 日常入口与旧版区别
 
-打开「应用程序 → 序进」，在「设置 → 数据与恢复」导出当前 JSON。切换后，旧表格和 [Chrome 版批量命令](docs/local-plan-api.md) 不再更新独立版。请勿在两个版本同时维护正式计划。下文为上游说明。
+打开「应用程序 → 序进XUJIN」，在「设置 → 数据与恢复」导出当前 JSON。切换后，旧表格和 [Chrome 版批量命令](docs/local-plan-api.md) 不再更新独立版。请勿在两个版本同时维护正式计划。下文为上游说明。
 
 > **An adaptive, execution-aware study planner for long-term goals. It combines batch task intake with minimal-disturbance schedule repair: collect first, schedule once, then keep repairing the plan as reality changes — with deadline/capacity constraints, manual/locked-task protection, multiple scheduling proposals, plan diff & impact analysis, explainable conflict resolution, preview-before-apply, and plan version restore.**
 

@@ -2751,6 +2751,27 @@ html.mac-window:has(.mac-shell) { overflow: hidden; }
   .mac-sidebar-toggle, .mac-utility-drag { display: none; }
 }
 
-/* The artwork already includes the glass tile and its own clear padding. */
-.brand .brand-mark-xujin { background: transparent; box-shadow: none; }
+/* Size the single-tile mark against both text lines, not the transparent canvas. */
+.brand-xujin { container-type: inline-size; gap: 6px; }
+.brand-xujin .brand-mark-xujin {
+  --brand-size: clamp(52px, 32cqi, 64px);
+  flex: none;
+  width: var(--brand-size);
+  height: var(--brand-size);
+  background: transparent;
+  box-shadow: none;
+}
 .brand-mark-xujin img { display: block; width: 100%; height: 100%; }
+.brand-xujin .brand-copy { min-width: 0; }
+.brand-xujin strong {
+  font-size: min(1.0625rem, calc((100cqi - 64px) / 5.1));
+  line-height: 1.16;
+  white-space: nowrap;
+}
+.brand-xujin small {
+  font-size: .75rem;
+  line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sidebar-collapsed .brand-xujin { padding-inline: 0; }

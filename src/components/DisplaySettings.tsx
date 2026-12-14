@@ -33,7 +33,7 @@ export function DisplaySettings({ children }: { children: ReactNode }) {
       </label>
     </div>
     <div className="display-sample">
-      <span>序进 · Aa 123</span>
+      <span>序进XUJIN · Aa 123</span>
       <button type="button" className="text-button" onClick={() => update(defaultDisplay)}>
         <RotateCcw size={14}/>重置缩放和字体
       </button>

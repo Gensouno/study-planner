@@ -1,6 +1,7 @@
 async ({next, event, edited, worker, restart}) => {
   const report = [location.href, navigator.userAgent]
-  const finish = () => { document.title='WK-RESULT:'+report.join(' | ') }
+  // WK may truncate long titles, so send the outcome and any error first.
+  const finish = (outcome, ...details) => { document.title='WK-RESULT:'+[outcome, ...details, ...report].join(' | ') }
   window.saved=[]
   window.printRequests=0
   window.alert=message=>report.push('alert: '+message)
@@ -32,12 +33,20 @@ async ({next, event, edited, worker, restart}) => {
   try {
     await wait(()=>$('nav'),'启动')
     check(location.protocol==='tauri:' && !navigator.serviceWorker?.controller,'WK / local')
-    check(document.title === '序进', 'new window title')
+    check(document.title === '序进XUJIN', 'new window title')
     const brand = await wait(() => {
       const img = $('.brand-mark-xujin img')
-      return img?.complete && img.naturalWidth === 192
+      return img?.complete && img.naturalWidth === 192 && img
     }, 'brand image')
-    check(brand && $('.brand strong').textContent === '序进', 'XUJIN in sidebar')
+    check($('.brand strong').textContent === '序进XUJIN', 'XUJIN in sidebar')
+    const brandFits = () => {
+      const title = $('.brand strong'), box = title.parentElement
+      const {width, height} = brand.getBoundingClientRect()
+      // The square asset includes the 100px transparent margin on each side.
+      return Math.abs(width - height) < 1 &&
+        width * (824 / 1024) >= box.getBoundingClientRect().height &&
+        title.scrollWidth <= title.clientWidth + 1
+    }
     const sidebar = $('#planner-sidebar')
     check(!$('.sidebar a[href*="github.com"]') &&
       $('.sidebar-bottom [aria-label="设置"]') && !$('.sidebar > nav [aria-label="设置"]'), 'sidebar navigation')
@@ -71,6 +80,7 @@ async ({next, event, edited, worker, restart}) => {
     if (restart) {
       check(collapsed() && settled(true) && toggle.getAttribute('aria-expanded') === 'false', 'sidebar collapse persisted')
       await setSidebar(false)
+      check(brandFits(), 'logo larger than both text lines')
       check(resize().getAttribute('aria-valuenow') === '328', 'sidebar width persisted')
       resize().dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))
       await widthAt(244)
@@ -101,8 +111,10 @@ async ({next, event, edited, worker, restart}) => {
       check(collapsed() && toggle.getAttribute('aria-expanded') === 'false', 'sidebar collapses to zero')
       await checkMidpoint(false)
       check(!collapsed(), 'sidebar accessible after opening')
+      check(brandFits(), 'logo larger than both text lines')
       resizeKey('Home')
       await widthAt(184)
+      check(brandFits(), 'name fits narrow sidebar')
       resizeKey('End')
       await widthAt(328)
     }
@@ -138,6 +150,12 @@ async ({next, event, edited, worker, restart}) => {
       const sampleSize = () => parseFloat(getComputedStyle($('.display-sample span')).fontSize)
       const beforeSize = sampleSize()
       select('字体', 'song')
+      select('文字大小', '130')
+      resizeKey('Home')
+      await widthAt(184)
+      check(brandFits(), 'name and logo fit narrow sidebar with large text')
+      resizeKey('End')
+      await widthAt(328)
       select('文字大小', '110')
       check(sampleSize() > beforeSize && getComputedStyle(displayField('字体')).fontFamily.includes('Songti'), 'font and type size')
       for (const scale of ['125', '80', '110']) {
@@ -282,10 +300,8 @@ async ({next, event, edited, worker, restart}) => {
       await wait(async()=>(await read()).timer.running,'timer started')
       await pause(1150)
     }
-    report.push('PASS')
-    finish()
+    finish('PASS')
   } catch(e) {
-    report.push(String(e), String(window.saved), document.body.innerText.slice(-210))
-    finish()
+    finish('FAIL', String(e), String(window.saved), document.body.innerText.slice(-210))
   }
 }

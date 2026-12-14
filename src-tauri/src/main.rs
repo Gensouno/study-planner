@@ -22,7 +22,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("无法启动序进")
+        .expect("无法启动序进XUJIN")
         .run(shell::on_run_event);
 }
 
