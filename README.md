@@ -1,6 +1,6 @@
-# 序进 · XUJIN
+# 序进XUJIN
 
-<img src="docs/images/xujin.png" width="112" alt="序进 XUJIN 极简黑白图标">
+<img src="docs/images/xujin.png" width="152" alt="序进XUJIN 极简黑白图标">
 
 一个把长线目标拆成每日行动的学习规划器。
 
@@ -8,7 +8,7 @@
 
 ## 从这里开始
 
-查看[独立 macOS 预览版说明](https://github.com/Gensouno/xujin/tree/docs/github-archive)，或浏览[序进 v0.10.0-alpha.12 源码](https://github.com/Gensouno/xujin/tree/v0.10.0-alpha.12)。新版独立应用可继续读取既有本机独立版的学习数据。
+查看[独立 macOS 预览版说明](https://github.com/Gensouno/xujin/tree/docs/github-archive)，或浏览[序进XUJIN v0.10.0-alpha.13 源码](https://github.com/Gensouno/xujin/tree/v0.10.0-alpha.13)。新版独立应用可继续读取既有本机独立版的学习数据。
 
 `main` 保留已验收的原项目基线；下文为该基线及上游功能说明。
 
