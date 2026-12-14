@@ -18,9 +18,16 @@
 
 ## 应用预览
 
-![序进XUJIN macOS 今日页：顶部显示当日负载，侧栏和正文分别显示导航、待完成与已完成任务](docs/images/xujin-macos-today.png)
+![序进XUJIN 的 macOS 今日页，左上角保留红黄绿窗口按钮，正文展示当日负载、待完成和已完成任务](docs/images/xujin-macos-today-window.webp)
 
-*macOS 预览版 v0.10.0-alpha.15：默认最窄侧栏，90% 界面缩放。截图使用示例计划。*
+*macOS 预览版 v0.10.0-alpha.16 · 使用示例计划。*
+
+<details>
+<summary>查看月历预览</summary>
+
+![序进XUJIN 的 macOS 月历，左上角保留红黄绿窗口按钮，日期格展示每日任务和负载条](docs/images/xujin-macos-calendar-window.webp)
+
+</details>
 
 ## 从哪里开始
 
