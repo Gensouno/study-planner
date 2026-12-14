@@ -38,16 +38,59 @@ fn print_report(window: tauri::WebviewWindow) {
     window.eval("window.printRequests++").unwrap();
 }
 
+#[cfg(target_os = "macos")]
+#[path = "../src/macos_menu.rs"]
+mod macos_menu;
+
+#[cfg(target_os = "macos")]
+fn assert_macos_menu(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{HELP_SUBMENU_ID, WINDOW_SUBMENU_ID};
+
+    let menu = app.menu().expect("native menu");
+    let submenus = menu.items()?;
+    let titles = submenus
+        .iter()
+        .map(|item| item.as_submenu_unchecked().text())
+        .collect::<tauri::Result<Vec<_>>>()?;
+    assert_eq!(titles, ["学习计划", "文件", "编辑", "显示", "窗口", "帮助"]);
+    assert!(menu.get(WINDOW_SUBMENU_ID).is_some());
+    assert!(menu.get(HELP_SUBMENU_ID).is_some());
+    for (index, text) in [
+        (0, "退出学习计划"),
+        (1, "关闭窗口"),
+        (2, "粘贴"),
+        (3, "切换全屏"),
+        (4, "最小化"),
+    ] {
+        let items = submenus[index].as_submenu_unchecked().items()?;
+        assert!(
+            items.iter().any(|item| item
+                .as_predefined_menuitem()
+                .and_then(|item| item.text().ok())
+                .is_some_and(|label| label == text)),
+            "{text}"
+        );
+    }
+    eprintln!("macOS Chinese menu and native command roles verified");
+    Ok(())
+}
+
 fn main() {
     assert!(!tauri::is_dev(), "use --features custom-protocol");
     let mut context = tauri::generate_context!();
     context.config_mut().identifier.push_str(".acceptance");
     context.config_mut().app.windows[0].profile_identifier = Some(*b"study-smoke-0001");
     let script = std::io::read_to_string(std::io::stdin()).unwrap();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(macos_menu::chinese_menu);
+
+    builder
         .on_window_event(shell::on_window_event)
         .invoke_handler(tauri::generate_handler![save_document, print_report])
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            assert_macos_menu(app)?;
             shell::window(app)?
                 .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
                 .visible(false)

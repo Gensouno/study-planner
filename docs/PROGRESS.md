@@ -41,3 +41,4 @@
 - U07：fix/macos-task-toolbar-layout，侧栏拖拽不再显示蓝条或悬停提示；任务筛选栏按真实顶栏定位，修复与任务收件箱重叠。隔离 WK 与横屏放大验证通过。
 - U08：fix/macos-window-lifecycle，原生关闭事件只隐藏主窗口；Dock 的重新打开事件恢复原窗口，保留显式退出。与 U07 随 0.10.0-alpha.7 交付。
 - U09：fix/macos-short-page-bounce，共用正文滚动区在短页保留最小滚动距离，以启用 WebKit 区内回弹。不改变长页、窗口、侧栏和顶栏的滚动范围；0.10.0-alpha.8。
+- U10：fix/macos-chinese-menu，macOS 原生菜单使用简体中文标签，保留系统命令角色、窗口生命周期与快捷键。0.10.0-alpha.9。

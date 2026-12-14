@@ -2,10 +2,16 @@ use documents::{document, extension, write_export};
 use tauri::ipc::Request;
 
 mod documents;
+#[cfg(target_os = "macos")]
+mod macos_menu;
 mod shell;
 
 fn main() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(macos_menu::chinese_menu);
+
+    builder
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             shell::show_main_window(app);
         }))
