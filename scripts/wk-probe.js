@@ -34,9 +34,9 @@ async ({next, event, edited, worker, restart}) => {
     await wait(()=>$('nav'),'启动')
     check(location.protocol==='tauri:' && !navigator.serviceWorker?.controller,'WK / local')
     check(document.title === '序进XUJIN', 'new window title')
-    const brand = await wait(() => {
-      const img = $('.brand-mark-xujin img')
-      return img?.complete && img.naturalWidth === 192 && img
+    await wait(() => {
+      const img = $('#planner-sidebar .brand-mark-xujin img')
+      return img?.complete && img.naturalWidth === 192
     }, 'brand image')
     check($('.brand strong').textContent === '序进XUJIN', 'XUJIN in sidebar')
     const nativeCenter = () => parseFloat(document.documentElement.style.getPropertyValue('--mac-traffic-center'))
@@ -45,9 +45,14 @@ async ({next, event, edited, worker, restart}) => {
       return Math.abs(toggle.top + toggle.height / 2 - nativeCenter()) < 1
     }
     await wait(chromeAligned, 'native controls align on startup')
+    const startWidth = innerWidth
+    document.title = 'WK-STEP:resize-native-window'
+    await wait(() => innerWidth < startWidth && chromeAligned(), 'native controls align after resize')
+    document.title = 'WK-STEP:restore-native-window'
+    await wait(() => innerWidth === startWidth && chromeAligned(), 'native controls align after restore')
     const brandFits = () => {
       const title = $('.brand strong'), box = title.parentElement
-      const {width, height} = brand.getBoundingClientRect()
+      const {width, height} = $('.brand-mark-xujin img').getBoundingClientRect()
       // The square asset includes the 100px transparent margin on each side.
       return Math.abs(width - height) < 1 &&
         width * (824 / 1024) >= box.getBoundingClientRect().height &&
@@ -83,10 +88,19 @@ async ({next, event, edited, worker, restart}) => {
       finishMotion()
       await wait(() => sidebar.offsetWidth === width, 'layout width '+width)
     }
+    const sidebarBrand = () => $('#planner-sidebar .brand-xujin')
+    const brandPanel = '.sidebar-appearance-settings'
+    const chooseBrand = (name, value) => {
+      const field = [...document.querySelectorAll(brandPanel + ' label.field')]
+        .find(item => item.querySelector('span').textContent === name).querySelector('select')
+      field.value = value
+      field.dispatchEvent(new Event('change', {bubbles:true}))
+    }
     if (restart) {
       check(collapsed() && settled(true) && toggle.getAttribute('aria-expanded') === 'false', 'sidebar collapse persisted')
       await setSidebar(false)
       check(brandFits(), 'logo larger than both text lines')
+      check(sidebarBrand().dataset.layout === 'right', 'brand layout persisted')
       check(resize().getAttribute('aria-valuenow') === '328', 'sidebar width persisted')
       resize().dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))
       await widthAt(244)
@@ -139,12 +153,43 @@ async ({next, event, edited, worker, restart}) => {
       check((await read()).timer.accumulatedSeconds>0,'elapsed')
       await click('.focus-exit-button')
       await nav('设置')
+      await click(brandPanel + ' button')
+      check(sidebarBrand().dataset.layout === 'left', 'brand defaults restored')
       await click('.display-sample button')
       check(document.documentElement.style.fontSize === '100%' &&
         !document.documentElement.style.fontFamily &&
         document.documentElement.style.getPropertyValue('--ui-zoom') === '1', 'reset display')
     } else {
       await nav('设置')
+      const planName = sidebarBrand().querySelector('small').textContent
+      chooseBrand('图标位置', 'stacked')
+      chooseBrand('文字顺序', 'plan')
+      await wait(() => sidebarBrand().dataset.layout === 'stacked' &&
+        sidebarBrand().querySelector('.brand-copy').firstElementChild.tagName === 'SMALL', 'live brand layout')
+      const preview = $('.sidebar-brand-preview .brand-xujin')
+      check(preview.dataset.layout === 'stacked' && preview.querySelector('small').textContent === planName, 'matching live preview')
+      const mark = sidebarBrand().querySelector('.brand-mark-xujin')
+      const markBefore = mark.getBoundingClientRect().width
+      const titleBefore = parseFloat(getComputedStyle(sidebarBrand().querySelector('strong')).fontSize)
+      const chooseSize = (part, value) => {
+        const field = $(`${brandPanel} select[aria-label="${part}大小"]`)
+        field.value = value
+        field.dispatchEvent(new Event('change', {bubbles:true}))
+      }
+      chooseSize('图标', 'large')
+      chooseSize('应用名称', 'small')
+      chooseSize('计划名称', 'large')
+      await wait(() => mark.getBoundingClientRect().width > markBefore &&
+        parseFloat(getComputedStyle(sidebarBrand().querySelector('strong')).fontSize) < titleBefore &&
+        sidebarBrand().querySelector('small').dataset.size === 'large', 'independent brand sizes')
+      await click(brandPanel + ' input[type="checkbox"]')
+      check(!sidebarBrand().querySelector('img') && !$('.sidebar-brand-preview img'), 'brand visibility')
+      await click(brandPanel + ' button')
+      check(sidebarBrand().dataset.layout === 'left' && sidebarBrand().querySelector('img') &&
+        sidebarBrand().querySelector('.brand-copy').firstElementChild.tagName === 'STRONG', 'brand defaults')
+      chooseBrand('图标位置', 'right')
+      await wait(() => sidebarBrand().querySelector('.brand-mark').getBoundingClientRect().left >=
+        sidebarBrand().querySelector('.brand-copy').getBoundingClientRect().right, 'right-side icon')
       const displayField = label => [...document.querySelectorAll('.display-settings label')]
         .find(el => el.querySelector('span').textContent === label).querySelector('select')
       const select = (label, value) => {

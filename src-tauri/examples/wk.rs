@@ -52,7 +52,10 @@ fn assert_macos_menu(app: &tauri::App) -> tauri::Result<()> {
         .iter()
         .map(|item| item.as_submenu_unchecked().text())
         .collect::<tauri::Result<Vec<_>>>()?;
-    assert_eq!(titles, ["序进XUJIN", "文件", "编辑", "显示", "窗口", "帮助"]);
+    assert_eq!(
+        titles,
+        ["序进XUJIN", "文件", "编辑", "显示", "窗口", "帮助"]
+    );
     assert!(menu.get(WINDOW_SUBMENU_ID).is_some());
     assert!(menu.get(HELP_SUBMENU_ID).is_some());
     for (index, text) in [
@@ -96,6 +99,16 @@ fn main() {
                 .visible(false)
                 .focused(false)
                 .on_document_title_changed(|w, title| {
+                    if title == "WK-STEP:resize-native-window"
+                        || title == "WK-STEP:restore-native-window"
+                    {
+                        let width = if title == "WK-STEP:resize-native-window" {
+                            1110.0
+                        } else {
+                            1200.0
+                        };
+                        w.set_size(tauri::LogicalSize::new(width, 780.0)).unwrap();
+                    }
                     if title.starts_with("WK-STEP:") {
                         eprintln!("{title}");
                     }

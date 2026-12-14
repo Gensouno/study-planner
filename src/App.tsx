@@ -1,5 +1,8 @@
 import { MacDragStrip, MacSidebarToggle, MacSidebarResize, useMacSidebar } from './components/MacSidebar'
 import { DisplaySettings } from './components/DisplaySettings'
+import { SidebarBrand } from './components/SidebarBrand'
+import { SidebarAppearanceSettings } from './components/SidebarAppearanceSettings'
+import { loadBrandAppearance, saveBrandAppearance, type BrandAppearance } from './lib/brand-appearance'
 import { validateBackup, normalizeReplacement } from './platform/backup'
 import { printDesktop, saveDocument } from './platform/documents'
 import { desktop } from './platform/desktop'
@@ -117,6 +120,12 @@ export default function App() {
   const [proposalSession, setProposalSession] = useState<{ baseline: AppState; prepared: AppState; event: PlanChangeEvent; policy: PlanAdjustmentPolicy; proposals: SchedulingProposal[]; expansionLevel: number; calculationRevision: number; acceptedExceptions?: ConstraintException[]; decisionSummary?: string; moreExhausted?: boolean }>()
   const [proposalGeneration, setProposalGeneration] = useState<{ baseline: AppState; prepared: AppState; event: PlanChangeEvent; policy: PlanAdjustmentPolicy; seedProposals: SchedulingProposal[]; worker?: Worker; error?: string }>()
   const macSidebar = useMacSidebar()
+  const [brandAppearance, setBrandAppearance] = useState(loadBrandAppearance)
+  const [brandAppearanceSaved, setBrandAppearanceSaved] = useState(true)
+  function updateBrandAppearance(value: BrandAppearance) {
+    setBrandAppearance(value)
+    setBrandAppearanceSaved(saveBrandAppearance(value))
+  }
   const [mobileNav, setMobileNav] = useState(false)
   const [adjustmentOpen, setAdjustmentOpen] = useState(false)
   const [adjustmentDate, setAdjustmentDate] = useState<string>()
@@ -1146,10 +1155,7 @@ export default function App() {
       <aside id="planner-sidebar" {...(macCollapsed ? { inert: '' } : {})} aria-hidden={macCollapsed || undefined}
         className={`sidebar ${mobileNav ? 'sidebar-mobile-open' : ''}`}>
         {desktop && <div className="mac-sidebar-head" data-tauri-drag-region aria-hidden="true"/>}
-        <div className="brand brand-xujin">
-          <div className="brand-mark brand-mark-xujin"><img src={import.meta.env.BASE_URL + 'pwa-192x192.png'} alt="" width={64} height={64}/></div>
-          <div className="brand-copy"><strong>{APP_NAME}</strong><small>{state.settings.planName}</small></div>
-        </div>
+        <SidebarBrand value={brandAppearance} planName={state.settings.planName}/>
         <nav aria-label="主导航">
           {(desktop ? navItems.filter(item => item.id !== 'settings') : navItems).map(navButton)}
         </nav>
@@ -1185,7 +1191,8 @@ export default function App() {
               {page === 'feedback' && <FeedbackPage/>}
               {page === 'guide' && <GuidePage onNavigate={target => navigate(target)} onStartTutorial={() => setTutorialOfferOpen(true)}/>}
             </Suspense>
-            {page === 'settings' && <SettingsPage sessionUserId={sessionUser?.id} sessionEmail={sessionUser?.email} cloudMessage={cloudMessage} onCloudUpload={uploadCloudNow} onPrepared={openPrepared} onStartTutorial={() => setTutorialOfferOpen(true)}/>}
+            {page === 'settings' && <SettingsPage sessionUserId={sessionUser?.id} sessionEmail={sessionUser?.email} cloudMessage={cloudMessage} onCloudUpload={uploadCloudNow} onPrepared={openPrepared} onStartTutorial={() => setTutorialOfferOpen(true)}
+              sidebarAppearance={<SidebarAppearanceSettings value={brandAppearance} planName={state.settings.planName} saved={brandAppearanceSaved} onChange={updateBrandAppearance}/>}/>}
           </div>
         </div>
       </main>
@@ -2500,7 +2507,7 @@ function TasksPage({ onOpenIntake, onPrepared, tutorialMode = false, onTutorialB
   </>
 }
 
-function SettingsPage({ sessionUserId, sessionEmail, cloudMessage, onCloudUpload, onPrepared, onStartTutorial }: { sessionUserId?: string; sessionEmail?: string; cloudMessage?: string; onCloudUpload: () => Promise<string>; onPrepared: (state: AppState, event: PlanChangeEvent) => void; onStartTutorial: () => void }) {
+function SettingsPage({ sessionUserId, sessionEmail, cloudMessage, onCloudUpload, onPrepared, onStartTutorial, sidebarAppearance }: { sessionUserId?: string; sessionEmail?: string; cloudMessage?: string; onCloudUpload: () => Promise<string>; onPrepared: (state: AppState, event: PlanChangeEvent) => void; onStartTutorial: () => void; sidebarAppearance: React.ReactNode }) {
   const { state, namespace, updateSettings, undo, canUndo, replaceState, resetAll, restoreReplanHistory, previewPlanVersion, restorePlanVersion } = useApp()
   const [email,setEmail]=useState('')
   const [password,setPassword]=useState('')
@@ -2604,10 +2611,16 @@ function SettingsPage({ sessionUserId, sessionEmail, cloudMessage, onCloudUpload
   return <div className="settings-stack">
     <SettingsSection title="演示教程" description="教程运行在独立演示空间，不会修改你的真实计划；也可以从“使用教程”页面重新打开。"><div className="button-wrap"><button className="secondary-button" onClick={onStartTutorial}>重新体验完整流程</button></div></SettingsSection>
     <SettingsSection title="计划基础" description="目标日期已统一迁移到“目标”页面，这里只保留计划边界和默认风格，避免多个可编辑真相。"><div className="form-grid"><label className="field span-2"><span>计划名称</span><input value={planNameDraft} onChange={event=>setPlanNameDraft(event.target.value)} onBlur={()=>planNameDraft!==state.settings.planName&&updateSettings({planName:planNameDraft})}/></label><label className="field"><span>开始日期</span><input type="date" value={state.settings.startDate} onChange={event=>prepareSettingsChange({startDate:event.target.value}, '调整计划开始日期', 'availability-change')}/></label><label className="field"><span>结束日期</span><input type="date" value={state.settings.endDate} onChange={event=>prepareSettingsChange({endDate:event.target.value}, '调整计划结束日期', 'availability-change')}/></label><label className="field"><span>默认排期风格</span><select value={state.settings.planningMode} onChange={event=>updateSettings({planningMode:event.target.value as AppState['settings']['planningMode']})}><option value="sprint">冲刺</option><option value="balanced">平衡</option><option value="relaxed">轻松</option></select></label></div></SettingsSection>
-    <SettingsSection title="显示" description="界面缩放会同时调整文字、按钮和间距。只想放大字时，调整「文字大小」即可。缩放和字体仅保存在本机。">
-      <DisplaySettings>
-        <label className="field"><span>颜色模式</span><select value={state.settings.theme} onChange={event=>updateSettings({theme:event.target.value as AppState['settings']['theme']})}><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
-      </DisplaySettings>
+    <SettingsSection title="外观" description="调整显示效果和侧栏布局。布局、缩放和字体仅保存在本机。">
+      <div className="appearance-settings">
+        <section aria-labelledby="appearance-display">
+          <h3 id="appearance-display">显示</h3>
+          <DisplaySettings>
+            <label className="field"><span>颜色模式</span><select value={state.settings.theme} onChange={event=>updateSettings({theme:event.target.value as AppState['settings']['theme']})}><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+          </DisplaySettings>
+        </section>
+        {sidebarAppearance}
+      </div>
     </SettingsSection>
     <details className="settings-advanced"><summary>高级排期参数</summary><div className="settings-advanced-body">
     <SettingsSection title="排期偏好" description="这些是可解释的偏好和范围参数；硬约束、用户手动安排、锁定、执行状态与日期保护不会被静默突破。"><div className="form-grid three"><label className="field"><span>冻结近期天数</span><NumericInput commitMode="blur" min={0} max={7} value={state.settings.freezeDays} onValueChange={value=>updateSettings({freezeDays:value})}/></label><label className="field"><span>常规日最多任务</span><NumericInput commitMode="blur" min={1} max={100} value={state.settings.regularMaxTasks} onValueChange={value=>updateSettings({regularMaxTasks:value})}/></label><label className="field"><span>学习日最多任务</span><NumericInput commitMode="blur" min={1} max={100} value={state.settings.studyMaxTasks} onValueChange={value=>updateSettings({studyMaxTasks:value})}/></label><label className="field"><span>均衡方案目标利用率（%）</span><NumericInput commitMode="blur" min={50} max={100} value={Math.round(state.settings.targetUtilization*100)} onValueChange={value=>updateSettings({targetUtilization:value/100})}/></label><label className="field"><span>接近满载提示线（%）</span><NumericInput commitMode="blur" min={60} max={100} value={Math.round(state.settings.nearFullThreshold*100)} onValueChange={value=>updateSettings({nearFullThreshold:value/100})}/></label><label className="field"><span>缓冲日目标利用率（%）</span><NumericInput commitMode="blur" min={0} max={80} value={Math.round(state.settings.bufferUtilization*100)} onValueChange={value=>updateSettings({bufferUtilization:value/100})}/></label><label className="field"><span>小范围调整优先半径（天）</span><NumericInput commitMode="blur" min={1} max={14} value={state.settings.localRepairRadius} onValueChange={value=>updateSettings({localRepairRadius:value})}/></label><label className="field"><span>单日尽量最多新增任务</span><NumericInput commitMode="blur" min={0} max={10} value={state.settings.maxNewTasksPerDay} onValueChange={value=>updateSettings({maxNewTasksPerDay:value})}/></label><label className="field"><span>长任务判定阈值（分钟）</span><NumericInput commitMode="blur" min={30} max={600} value={state.settings.longTaskThresholdMinutes} onValueChange={value=>updateSettings({longTaskThresholdMinutes:value})}/><small>预计时长 ≥ 该值算长任务（默认 90）</small></label><label className="field"><span>学习日最多长任务数</span><NumericInput commitMode="blur" min={0} max={20} value={state.settings.longTaskMaxPerDay} onValueChange={value=>updateSettings({longTaskMaxPerDay:value})}/><small>每天最多安排几个长任务（默认 2）</small></label><label className="field"><span>其他日期最多长任务数</span><NumericInput commitMode="blur" min={0} max={20} value={state.settings.longTaskMaxPerDayLight} onValueChange={value=>updateSettings({longTaskMaxPerDayLight:value})}/><small>常规日/外出日等（默认 1）</small></label><label className="field"><span>单日负载变化预算（%容量）</span><NumericInput commitMode="blur" min={0} max={100} value={Math.round(state.settings.maxLoadChangeRatio*100)} onValueChange={value=>updateSettings({maxLoadChangeRatio:value/100})}/></label><label className="field"><span>单类别建议占比上限（%）</span><NumericInput commitMode="blur" min={30} max={100} value={Math.round(state.settings.subjectShareLimit*100)} onValueChange={value=>updateSettings({subjectShareLimit:value/100})}/></label></div></SettingsSection>
