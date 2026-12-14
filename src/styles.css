@@ -2560,13 +2560,14 @@ body{
   --mac-native-inset: calc(91px / var(--ui-zoom, 1));
   --mac-toolbar-height: calc(54px / var(--ui-zoom, 1));
   --mac-sidebar-surface: #e9edf4;
+  --mac-sidebar-time: 250ms;
+  --mac-sidebar-ease: cubic-bezier(.25, .76, .25, 1);
   display: grid;
   grid-template-columns: var(--mac-sidebar-width) minmax(0, 1fr);
+  transition: grid-template-columns var(--mac-sidebar-time) var(--mac-sidebar-ease);
 }
-.mac-shell.mac-sidebar-hidden { grid-template-columns: minmax(0, 1fr); }
+.mac-shell.mac-sidebar-hidden { grid-template-columns: 0px minmax(0, 1fr); }
 .mac-shell .main-area { grid-column: 2; }
-.mac-sidebar-hidden .main-area { grid-column: 1; }
-.mac-shell .sidebar[hidden] { display: none; }
 .mac-shell .sidebar {
   position: fixed;
   inset: 0 auto 0 0;
@@ -2577,6 +2578,16 @@ body{
   border-right: 1px solid var(--line);
   box-shadow: none;
   backdrop-filter: none;
+  transition:
+    transform var(--mac-sidebar-time) var(--mac-sidebar-ease),
+    width var(--mac-sidebar-time) var(--mac-sidebar-ease),
+    visibility 0s;
+}
+.mac-shell.mac-sidebar-hidden .sidebar {
+  transform: translateX(-100%);
+  visibility: hidden;
+  pointer-events: none;
+  transition-delay: 0s, 0s, var(--mac-sidebar-time);
 }
 [data-theme="dark"] .mac-shell { --mac-sidebar-surface: #131d2c; }
 .mac-sidebar-head { flex: 0 0 var(--mac-toolbar-height); }
@@ -2619,6 +2630,7 @@ body{
   border-radius: 7px;
   color: var(--muted);
   background: transparent;
+  transition: left var(--mac-sidebar-time) var(--mac-sidebar-ease);
 }
 .mac-sidebar-toggle:hover { color: var(--text); background: rgba(104, 125, 153, .14); }
 .mac-sidebar-hidden .mac-sidebar-toggle { left: var(--mac-native-inset); }
@@ -2642,7 +2654,11 @@ body{
   content: '';
   background: var(--muted);
 }
-.mac-shell[data-sidebar-resizing] { cursor: col-resize; user-select: none; }
+/* Pointer resizing remains immediate; only folding and revealing ease. */
+.mac-shell[data-sidebar-resizing] { --mac-sidebar-time: 0ms; cursor: col-resize; user-select: none; }
+@media (prefers-reduced-motion: reduce) {
+  .mac-shell { --mac-sidebar-time: 0ms; }
+}
 /* The document and chrome stay still; only the right-hand scrolling box
    accepts vertical elasticity. Its content can pass under the glass. */
 html.mac-window,
@@ -2682,6 +2698,7 @@ html.mac-window:has(.mac-shell) { overflow: hidden; }
   background: transparent;
   border: 0;
   backdrop-filter: none;
+  transition: padding-left var(--mac-sidebar-time) var(--mac-sidebar-ease);
 }
 .mac-toolbar-glass {
   position: absolute;

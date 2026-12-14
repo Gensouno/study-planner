@@ -38,26 +38,67 @@ async ({next, event, edited, worker, restart}) => {
     const toggle = $('.mac-sidebar-toggle')
     const resize = () => $('[role="separator"][aria-controls="planner-sidebar"]')
     const resizeKey = key => resize().dispatchEvent(new KeyboardEvent('keydown', {key, bubbles:true}))
+    const collapsed = () => sidebar.hasAttribute('inert')
+    const mainLeft = () => $('.main-area').getBoundingClientRect().left
+    const settled = closed => closed
+      ? Math.abs(mainLeft()) < 1 && getComputedStyle(sidebar).visibility === 'hidden'
+      : Math.abs(mainLeft() - sidebar.getBoundingClientRect().width) < 1 &&
+        Math.abs(sidebar.getBoundingClientRect().left) < 1
+    // The hidden WK test window does not tick CSS animations. Sample and
+    // finish the native transitions explicitly before testing interaction.
+    const animations = () => {
+      mainLeft() // Flush the new grid and transform styles.
+      return [$('.mac-shell'), sidebar, toggle, $('.topbar')].flatMap(el => el.getAnimations())
+    }
+    const finishMotion = () => animations().forEach(animation => animation.finish())
+    const setSidebar = async closed => {
+      if (collapsed() !== closed) toggle.click()
+      await wait(() => collapsed() === closed, 'sidebar state')
+      finishMotion()
+      await wait(() => settled(closed), closed ? 'sidebar closed' : 'sidebar open')
+    }
+    const widthAt = async width => {
+      await wait(() => resize().getAttribute('aria-valuenow') === String(width), 'resize '+width)
+      finishMotion()
+      await wait(() => sidebar.offsetWidth === width, 'layout width '+width)
+    }
     if (restart) {
-      check(sidebar.hidden && toggle.getAttribute('aria-expanded') === 'false', 'sidebar collapse persisted')
-      await click('.mac-sidebar-toggle')
+      check(collapsed() && settled(true) && toggle.getAttribute('aria-expanded') === 'false', 'sidebar collapse persisted')
+      await setSidebar(false)
       check(resize().getAttribute('aria-valuenow') === '328', 'sidebar width persisted')
       resize().dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))
-      check(await wait(() => resize().getAttribute('aria-valuenow') === '244', 'width reset'), 'width reset')
+      await widthAt(244)
     } else {
-      if (sidebar.hidden) await click('.mac-sidebar-toggle')
-      const expanded = $('.main-area').getBoundingClientRect().width
-      await click('.mac-sidebar-toggle')
-      check(sidebar.hidden && sidebar.getBoundingClientRect().width === 0 &&
-        $('.main-area').getBoundingClientRect().width > expanded &&
-        Math.abs($('.main-area').getBoundingClientRect().left) < 1 &&
-        toggle.getAttribute('aria-expanded') === 'false', 'sidebar collapses to zero')
-      await click('.mac-sidebar-toggle')
+      await setSidebar(false)
+      const expandedLeft = mainLeft()
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
+      const checkMidpoint = async closed => {
+        toggle.click()
+        await wait(() => collapsed() === closed, 'animated sidebar state')
+        if (!reduce) {
+          const active = animations().filter(animation =>
+            ['grid-template-columns', 'transform'].includes(animation.transitionProperty))
+          check(active.length === 2, 'grid and sidebar transition')
+          for (const animation of active) {
+            animation.pause()
+            animation.currentTime = 75
+          }
+          const left = mainLeft()
+          check(left > 4 && left < expandedLeft - 4 &&
+            Math.abs(sidebar.getBoundingClientRect().right - left) < 3, 'sidebar motion stays aligned')
+        } else {
+          check(parseFloat(getComputedStyle($('.mac-shell')).transitionDuration) < .001, 'reduced motion')
+        }
+        await setSidebar(closed)
+      }
+      await checkMidpoint(true)
+      check(collapsed() && toggle.getAttribute('aria-expanded') === 'false', 'sidebar collapses to zero')
+      await checkMidpoint(false)
+      check(!collapsed(), 'sidebar accessible after opening')
       resizeKey('Home')
-      await wait(() => resize().getAttribute('aria-valuenow') === '184', 'resize min')
+      await widthAt(184)
       resizeKey('End')
-      await wait(() => resize().getAttribute('aria-valuenow') === '328', 'resize max')
-      check(sidebar.offsetWidth === 328, 'sidebar resizes in layout')
+      await widthAt(328)
     }
     // Keep preferences across a real WebKit process restart, then reset.
     if (restart) {
@@ -150,9 +191,9 @@ async ({next, event, edited, worker, restart}) => {
       const action = $('.topbar-actions [aria-label*="计划"]')
       const rect = action.getBoundingClientRect()
       check(action.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)), 'toolbar actions still clickable')
-      await click('.mac-sidebar-toggle')
+      await setSidebar(true)
       check(Math.abs(toolbar.getBoundingClientRect().top) < 1 && Math.abs(toolbar.getBoundingClientRect().left) < 1, 'fixed toolbar with sidebar hidden')
-      await click('.mac-sidebar-toggle')
+      await setSidebar(false)
       await nav('月历')
       await wait(() => $('.calendar-cell'), 'calendar after scroll')
       await wait(() => scroller.scrollTop === 0 && window.scrollY === 0, 'navigation resets content scroll')
@@ -229,8 +270,8 @@ async ({next, event, edited, worker, restart}) => {
         w.postMessage({preparedState:data,baseline:data,event})
       })
       check(answer.ok && Array.isArray(answer.proposals),'worker')
-      await click('.mac-sidebar-toggle')
-      check(sidebar.hidden, 'collapse before timer')
+      await setSidebar(true)
+      check(collapsed(), 'collapse before timer')
       await button('开始计时')
       await wait(async()=>(await read()).timer.running,'timer started')
       await pause(1150)

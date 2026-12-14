@@ -57,3 +57,7 @@ sandbox-exec -p '(version 1) (allow default) (deny network-outbound (remote tcp)
 
 ## 0.10.0-alpha.9 · 中文原生菜单
 - 隔离 WK 双进程通过；检查六个菜单标题、窗口/帮助系统角色及关闭、退出、粘贴等原生菜单项。已安装程序的 macOS 菜单栏确认显示中文。APP/DMG 校验与挂载内容比对通过，学习存储未改动。
+
+## 0.10.0-alpha.10 · 侧栏过渡
+- typecheck、桌面构建、隔离 WK 双进程通过。核对收起与展开中间帧正文和侧栏边缘对齐、折叠不可交互、重启状态及宽度持久化。
+- 隔离 Chromium 观察了展开、中间帧、完全收起、反向切换和减弱动态效果。APP/DMG 完整校验、备份并安装，主窗口启动通过。

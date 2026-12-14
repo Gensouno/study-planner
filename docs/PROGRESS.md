@@ -42,3 +42,4 @@
 - U08：fix/macos-window-lifecycle，原生关闭事件只隐藏主窗口；Dock 的重新打开事件恢复原窗口，保留显式退出。与 U07 随 0.10.0-alpha.7 交付。
 - U09：fix/macos-short-page-bounce，共用正文滚动区在短页保留最小滚动距离，以启用 WebKit 区内回弹。不改变长页、窗口、侧栏和顶栏的滚动范围；0.10.0-alpha.8。
 - U10：fix/macos-chinese-menu，macOS 原生菜单使用简体中文标签，保留系统命令角色、窗口生命周期与快捷键。0.10.0-alpha.9。
+- U11：feat/macos-sidebar-animation，250 毫秒侧栏折叠/展开过渡，正文和开关同步；折叠后保留零占位，拖动调宽与减弱动态效果不走动画。0.10.0-alpha.10。

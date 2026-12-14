@@ -1143,7 +1143,8 @@ export default function App() {
       style={desktop ? macSidebar.style : undefined}>
       {desktop && <MacSidebarToggle collapsed={macCollapsed} restricted={tutorialRestricted}
         onToggle={() => tutorialRestricted ? tutorialNotice('教程中暂时保持当前布局') : macSidebar.toggle()}/>}
-      <aside id="planner-sidebar" hidden={macCollapsed} className={`sidebar ${mobileNav ? 'sidebar-mobile-open' : ''}`}>
+      <aside id="planner-sidebar" {...(macCollapsed ? { inert: '' } : {})} aria-hidden={macCollapsed || undefined}
+        className={`sidebar ${mobileNav ? 'sidebar-mobile-open' : ''}`}>
         {desktop && <div className="mac-sidebar-head" data-tauri-drag-region aria-hidden="true"/>}
         <div className="brand"><div className="brand-mark"><CheckCircle2 size={22}/></div><div><strong>学习计划</strong><small>{state.settings.planName}</small></div></div>
         <nav aria-label="主导航">
