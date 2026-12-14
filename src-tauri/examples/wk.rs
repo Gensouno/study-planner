@@ -108,6 +108,7 @@ fn main() {
                 .on_page_load(move |window, event| {
                     if event.event() == PageLoadEvent::Finished {
                         eprintln!("WebView loaded");
+                        shell::sync_window_chrome(&window);
                         window.eval(&script).unwrap();
                     }
                 })

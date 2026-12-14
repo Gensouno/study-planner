@@ -2619,7 +2619,7 @@ body{
 .mac-sidebar-toggle {
   position: fixed;
   z-index: 31;
-  top: calc(12px / var(--ui-zoom, 1));
+  top: calc((var(--mac-traffic-center, 28px) - 16px) / var(--ui-zoom, 1));
   left: calc(var(--mac-sidebar-width) - (44px / var(--ui-zoom, 1)));
   display: grid;
   place-items: center;

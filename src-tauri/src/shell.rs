@@ -1,4 +1,4 @@
-use tauri::{webview::NewWindowResponse, Manager, Url, WebviewWindowBuilder};
+use tauri::{webview::NewWindowResponse, Manager, Url, WebviewWindow, WebviewWindowBuilder};
 
 fn local(url: &Url) -> bool {
     (url.scheme() == "tauri" && url.host_str() == Some("localhost"))
@@ -30,6 +30,45 @@ pub fn show_main_window(app: &tauri::AppHandle) {
         let _ = window.show();
         let _ = window.unminimize();
         let _ = window.set_focus();
+        sync_window_chrome(&window);
+    }
+}
+
+pub fn sync_window_chrome(window: &WebviewWindow) {
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_app_kit::{NSView, NSWindow, NSWindowButton};
+        let web_window = window.clone();
+        let _ = window.with_webview(move |native| {
+            // Tauri runs this callback on the AppKit thread. These borrowed
+            // pointers are the live NSWindow and WKWebView (an NSView).
+            let center = unsafe {
+                let window = &*native.ns_window().cast::<NSWindow>();
+                let view = &*native.inner().cast::<NSView>();
+                window
+                    .standardWindowButton(NSWindowButton::CloseButton)
+                    .and_then(|close| {
+                        let bounds = view.bounds();
+                        let rect = close.convertRect_toView(close.bounds(), Some(view));
+                        let mid = rect.origin.y + rect.size.height / 2.0;
+                        let y = if view.isFlipped() {
+                            mid - bounds.origin.y
+                        } else {
+                            bounds.origin.y + bounds.size.height - mid
+                        };
+                        (y.is_finite() && (0.0..54.0).contains(&y)).then_some(y)
+                    })
+            };
+            // Full screen or title-bar transitions can temporarily have no
+            // native control in the viewport. Retain the last usable center.
+            if let Some(y) = center {
+                let _ = web_window.eval(format!(
+                    "document.documentElement?.style.setProperty('--mac-traffic-center','{y}px')"
+                ));
+            }
+        });
     }
 }
 
@@ -38,6 +77,16 @@ pub fn on_window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         if let tauri::WindowEvent::CloseRequested { api, .. } = event {
             if window.hide().is_ok() {
                 api.prevent_close();
+            }
+        }
+        if matches!(
+            event,
+            tauri::WindowEvent::Resized(_)
+                | tauri::WindowEvent::ScaleFactorChanged { .. }
+                | tauri::WindowEvent::Focused(true)
+        ) {
+            if let Some(web_window) = window.get_webview_window("main") {
+                sync_window_chrome(&web_window);
             }
         }
     }

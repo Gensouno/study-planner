@@ -18,7 +18,13 @@ fn main() {
         .on_window_event(shell::on_window_event)
         .invoke_handler(tauri::generate_handler![save_document, print_report])
         .setup(|app| {
-            shell::window(app)?.build()?;
+            shell::window(app)?
+                .on_page_load(|window, event| {
+                    if event.event() == tauri::webview::PageLoadEvent::Finished {
+                        shell::sync_window_chrome(&window);
+                    }
+                })
+                .build()?;
             Ok(())
         })
         .build(tauri::generate_context!())

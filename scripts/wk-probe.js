@@ -39,6 +39,12 @@ async ({next, event, edited, worker, restart}) => {
       return img?.complete && img.naturalWidth === 192 && img
     }, 'brand image')
     check($('.brand strong').textContent === '序进XUJIN', 'XUJIN in sidebar')
+    const nativeCenter = () => parseFloat(document.documentElement.style.getPropertyValue('--mac-traffic-center'))
+    const chromeAligned = () => {
+      const toggle = $('.mac-sidebar-toggle').getBoundingClientRect()
+      return Math.abs(toggle.top + toggle.height / 2 - nativeCenter()) < 1
+    }
+    await wait(chromeAligned, 'native controls align on startup')
     const brandFits = () => {
       const title = $('.brand strong'), box = title.parentElement
       const {width, height} = brand.getBoundingClientRect()
@@ -162,6 +168,7 @@ async ({next, event, edited, worker, restart}) => {
         select('界面缩放', scale)
         await pause(300)
         check(Math.abs($('.sidebar').getBoundingClientRect().height - innerHeight) < 2, 'viewport '+scale)
+        if (!chromeAligned()) throw Error('native controls drift at '+scale+'%')
       }
       await nav('任务')
       const taskBar = await wait(() => $('.task-hub-toolbar'), 'task toolbar')
