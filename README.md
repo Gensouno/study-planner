@@ -16,18 +16,24 @@
 
 批量录入、容量和期限约束、尽量少改动已有排期、锁定与手动安排保护，以及先预览再确认，都是沿用的原项目能力。序进XUJIN 没有用另一套排期流程取代它们。
 
+## 应用预览
+
+![序进XUJIN macOS 今日页：顶部显示当日负载，侧栏和正文分别显示导航、待完成与已完成任务](docs/images/xujin-macos-today.png)
+
+*macOS 预览版 v0.10.0-alpha.15：默认最窄侧栏，90% 界面缩放。截图使用示例计划。*
+
 ## 从哪里开始
 
 | 想做什么 | 从这里开始 |
 | --- | --- |
-| 构建序进XUJIN 的 macOS 预览版 | 使用 [`v0.10.0-alpha.14` 源码](https://github.com/Gensouno/xujin/tree/v0.10.0-alpha.14) 或 [开发预览分支](https://github.com/Gensouno/xujin/tree/docs/github-archive)。`main` 保留已验收的基线，桌面源码在预览分支。 |
+| 构建序进XUJIN 的 macOS 预览版 | 使用 [`v0.10.0-alpha.15` 源码](https://github.com/Gensouno/xujin/tree/v0.10.0-alpha.15) 或 [开发预览分支](https://github.com/Gensouno/xujin/tree/docs/github-archive)。`main` 保留已验收的基线，桌面源码在预览分支。 |
 | 用聊天 AI 做一份可导入的计划 | 从下方的考研用法开始。只需要 AI 能读写表格或输出文本，不必安装 Agent。 |
 | 在浏览器里试用序进XUJIN | 本 Fork 尚未发布在线演示，可用下面的命令本地运行。 |
 | 体验原作者的在线版 | [原项目在线体验](https://study-planner.yhwlwl.xyz)，由上游维护，与本 Fork 的版本和数据独立。 |
 
 ### 浏览器本地运行
 
-在[预览源码](https://github.com/Gensouno/xujin/tree/v0.10.0-alpha.14)的根目录运行：
+在[预览源码](https://github.com/Gensouno/xujin/tree/v0.10.0-alpha.15)的根目录运行：
 
 ```sh
 npm ci
@@ -53,7 +59,7 @@ npm ci
 npm run desktop:build
 ```
 
-APP 和 DMG 位于 `src-tauri/target/release/bundle/{macos,dmg}`。当前是 Apple Silicon 本地预览，未使用 Developer ID 签名或公证；没有正式安装包发布。开发调试可用 `npm run desktop:dev`。
+APP 和 DMG 位于 `src-tauri/target/release/bundle/{macos,dmg}`。macOS 初次打开时侧栏为最窄宽度（184），界面缩放为 90%；升级保留已保存的偏好。当前是 Apple Silicon 本地预览，未使用 Developer ID 签名或公证；没有正式安装包发布。开发调试可用 `npm run desktop:dev`。
 
 ## 学习数据放在哪里
 
