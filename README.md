@@ -1,8 +1,16 @@
-# Study Planner
+# 序进 · XUJIN
+
+<img src="docs/images/xujin.png" width="112" alt="序进 XUJIN 液态玻璃图标">
+
+一个把长线目标拆成每日行动的学习规划器。
 
 本项目为 [yhwlwl/study-planner](https://github.com/yhwlwl/study-planner) 的非官方衍生版。2026-12-13 归档本地表格、任务、日历、统计与启动器修改。保留原版权及 [AGPL-3.0-or-later](LICENSE)。
 
-> **这台 Mac 使用「学习计划」**：打开「应用程序 → 学习计划」。保留原版「今日」和月历的月、周视图，直接读写「下载/学习计划数据」中的表格。日后只在本工程微调。见[使用、批量改期与恢复](docs/local-plan-api.md)和[改造交接](docs/学习计划改造交接.md)。下文为上游说明。
+## 从这里开始
+
+查看[独立 macOS 预览版说明](https://github.com/Gensouno/study-planner/tree/docs/github-archive)，或浏览[序进 v0.10.0-alpha.11 源码](https://github.com/Gensouno/study-planner/tree/v0.10.0-alpha.11)。新版独立应用可继续读取既有本机独立版的学习数据。
+
+`main` 保留已验收的原项目基线；下文为该基线及上游功能说明。
 
 > **An adaptive, execution-aware study planner for long-term goals. It combines batch task intake with minimal-disturbance schedule repair: collect first, schedule once, then keep repairing the plan as reality changes — with deadline/capacity constraints, manual/locked-task protection, multiple scheduling proposals, plan diff & impact analysis, explainable conflict resolution, preview-before-apply, and plan version restore.**
 
