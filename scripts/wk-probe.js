@@ -94,6 +94,12 @@ async ({next, event, edited, worker, restart}) => {
       await wait(() => sidebar.offsetWidth === width, 'layout width '+width)
     }
     const sidebarBrand = () => $('#planner-sidebar .brand-xujin')
+    const brandIconAbove = () => {
+      const brand = sidebarBrand()
+      return brand.dataset.layout === 'stacked' &&
+        brand.querySelector('.brand-mark').getBoundingClientRect().bottom <=
+        brand.querySelector('.brand-copy').getBoundingClientRect().top
+    }
     const brandPanel = '.sidebar-appearance-settings'
     const chooseBrand = (name, value) => {
       const field = [...document.querySelectorAll(brandPanel + ' label.field')]
@@ -114,6 +120,7 @@ async ({next, event, edited, worker, restart}) => {
       await widthAt(184)
       check(!localStorage.getItem('study-planner:display:v1') &&
         document.documentElement.style.getPropertyValue('--ui-zoom') === '0.9', 'first-launch sidebar and zoom')
+      check(brandIconAbove(), 'first launch puts logo above both names')
       const expandedLeft = mainLeft()
       const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches
       const checkMidpoint = async closed => {
@@ -162,7 +169,7 @@ async ({next, event, edited, worker, restart}) => {
       await click('.focus-exit-button')
       await nav('设置')
       await click(brandPanel + ' button')
-      check(sidebarBrand().dataset.layout === 'left', 'brand defaults restored')
+      check(brandIconAbove(), 'brand defaults restored')
       await click('.display-sample button')
       check(document.documentElement.style.fontSize === '100%' &&
         !document.documentElement.style.fontFamily &&
@@ -193,7 +200,7 @@ async ({next, event, edited, worker, restart}) => {
       await click(brandPanel + ' input[type="checkbox"]')
       check(!sidebarBrand().querySelector('img') && !$('.sidebar-brand-preview img'), 'brand visibility')
       await click(brandPanel + ' button')
-      check(sidebarBrand().dataset.layout === 'left' && sidebarBrand().querySelector('img') &&
+      check(brandIconAbove() && sidebarBrand().querySelector('img') &&
         sidebarBrand().querySelector('.brand-copy').firstElementChild.tagName === 'STRONG', 'brand defaults')
       chooseBrand('图标位置', 'right')
       await wait(() => sidebarBrand().querySelector('.brand-mark').getBoundingClientRect().left >=

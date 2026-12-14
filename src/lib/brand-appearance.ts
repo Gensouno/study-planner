@@ -25,7 +25,7 @@ export type BrandAppearance = {
 }
 
 export const defaultBrandAppearance: BrandAppearance = {
-  layout: 'left',
+  layout: 'stacked',
   planFirst: false,
   iconSize: 'regular',
   appNameSize: 'regular',
@@ -40,7 +40,7 @@ export function loadBrandAppearance(): BrandAppearance {
     const value = JSON.parse(localStorage.getItem(storageKey) ?? '{}') ?? {}
     const size = (id: unknown) => brandSizes.find(item => item.id === id)?.id ?? 'regular'
     return {
-      layout: brandLayouts.find(item => item.id === value.layout)?.id ?? 'left',
+      layout: brandLayouts.find(item => item.id === value.layout)?.id ?? defaultBrandAppearance.layout,
       planFirst: value.planFirst === true,
       iconSize: size(value.iconSize),
       appNameSize: size(value.appNameSize),
