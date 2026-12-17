@@ -1,7 +1,15 @@
+import { MacDragStrip, MacSidebarToggle, MacSidebarResize, useMacSidebar } from './components/MacSidebar'
+import { DisplaySettings } from './components/DisplaySettings'
+import { SidebarBrand } from './components/SidebarBrand'
+import { SidebarAppearanceSettings } from './components/SidebarAppearanceSettings'
+import { loadBrandAppearance, saveBrandAppearance, type BrandAppearance } from './lib/brand-appearance'
+import { validateBackup, normalizeReplacement } from './platform/backup'
+import { printDesktop, saveDocument } from './platform/documents'
+import { desktop } from './platform/desktop'
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import {
-  ArrowUpRight, BarChart3, BookOpen, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Cloud, CloudOff, Github, Target,
+  BarChart3, BookOpen, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Cloud, CloudOff, Target,
   Download, FileDown, Filter, Inbox, LayoutDashboard, ListTodo, Lock, Menu, Plus, RefreshCw,
   RotateCcw, Search, Settings as SettingsIcon, Sparkles, Trash2, Upload, X, Printer
 } from 'lucide-react'
@@ -46,11 +54,10 @@ import { CloudRevisionConflictError, downloadSnapshot, getSession, preparePortab
 import { buildCalendarPrintHtml, buildCalendarSvg, downloadSvgAsPng, safeExportName } from './lib/exports'
 import { Analytics } from '@vercel/analytics/react'
 import { SCHEMA_VERSION } from './types'
-import { validateStateInput } from './lib/state-schema'
 import { localTables } from './lib/use-local-plan-api'
 import { isVisibleGroup, taskCategory } from './lib/task-display'
 import { getTimerElapsedSeconds } from './lib/timer'
-import { APP_VERSION, GITHUB_REPO_URL } from './lib/constants'
+import { APP_NAME, APP_VERSION } from './lib/constants'
 import './styles.css'
 import './tutorial.css'
 
@@ -101,6 +108,7 @@ export default function App() {
   const [page, setPage] = useState<Page>('today')
   const initialRouteHandled = useRef(false)
   const mainAreaRef = useRef<HTMLElement>(null)
+  const pageScrollRef = useRef<HTMLDivElement>(null)
   const [singleTaskOpen, setSingleTaskOpen] = useState(false)
   const [singleTaskDate, setSingleTaskDate] = useState<string>()
   const [singleTaskIntent, setSingleTaskIntent] = useState<SchedulingIntent>('system')
@@ -111,6 +119,13 @@ export default function App() {
   const [reviewDate, setReviewDate] = useState<string>()
   const [proposalSession, setProposalSession] = useState<{ baseline: AppState; prepared: AppState; event: PlanChangeEvent; policy: PlanAdjustmentPolicy; proposals: SchedulingProposal[]; expansionLevel: number; calculationRevision: number; acceptedExceptions?: ConstraintException[]; decisionSummary?: string; moreExhausted?: boolean }>()
   const [proposalGeneration, setProposalGeneration] = useState<{ baseline: AppState; prepared: AppState; event: PlanChangeEvent; policy: PlanAdjustmentPolicy; seedProposals: SchedulingProposal[]; worker?: Worker; error?: string }>()
+  const macSidebar = useMacSidebar()
+  const [brandAppearance, setBrandAppearance] = useState(loadBrandAppearance)
+  const [brandAppearanceSaved, setBrandAppearanceSaved] = useState(true)
+  function updateBrandAppearance(value: BrandAppearance) {
+    setBrandAppearance(value)
+    setBrandAppearanceSaved(saveBrandAppearance(value))
+  }
   const [mobileNav, setMobileNav] = useState(false)
   const [adjustmentOpen, setAdjustmentOpen] = useState(false)
   const [adjustmentDate, setAdjustmentDate] = useState<string>()
@@ -438,9 +453,12 @@ export default function App() {
   }, [tutorialBootReady, tutorialSession?.step, page])
 
   useEffect(() => {
-    // Pages share the document scroller. Starting a newly selected module at the
-    // previous module's scroll offset is especially disorienting on mobile.
+    // Reset the active page scroller without changing the browser layout.
     const resetScroll = () => {
+      if (desktop) {
+        pageScrollRef.current?.scrollTo(0, 0)
+        return
+      }
       window.scrollTo(0, 0)
       document.documentElement.scrollTop = 0
       document.body.scrollTop = 0
@@ -1112,54 +1130,70 @@ export default function App() {
 
 
 
-  if (!ready || !authResolved || !tutorialBootReady || dataSwitching) return <div className="loading-screen"><div className="spinner"/><p>{dataSwitching ? '正在安全切换数据空间……' : '正在载入学习计划……'}</p></div>
+  if (!ready || !authResolved || !tutorialBootReady || dataSwitching) return <div className="loading-screen"><div className="spinner"/><p>{dataSwitching ? '正在安全切换数据空间……' : `正在载入${APP_NAME}……`}</p></div>
 
   if (page === 'timer') return (
     <Suspense fallback={<div className="loading-screen"><div className="spinner"/><p>正在载入专注计时……</p></div>}>
+      {desktop && <MacDragStrip/>}
       <FocusTimerPage onExit={() => navigate('today')}/>
     </Suspense>
   )
 
+  const macCollapsed = desktop && macSidebar.collapsed && !tutorialRestricted
+  const navButton = (item: (typeof navItems)[number]) => {
+    const Icon = item.icon
+    const intakeLabel = item.id === 'intake' && pendingIntakeCount ? `${item.label}，${pendingIntakeCount} 项待安排内容` : item.label
+    const tutorialDisabled = Boolean(tutorialSession && !tutorialAllowsPage(tutorialSession.step, item.id))
+    return <button key={item.id} aria-label={intakeLabel} aria-disabled={tutorialDisabled || undefined} title={tutorialDisabled ? '教程中先完成当前步骤' : !desktop && state.settings.sidebarCollapsed ? intakeLabel : undefined} className={`${page === item.id ? 'nav-active' : ''} ${tutorialDisabled ? 'tutorial-disabled-control' : ''}`.trim()} aria-current={page === item.id ? 'page' : undefined} onClick={() => navigate(item.id)}><Icon size={19}/><span>{item.label}</span>{item.id === 'intake' && pendingIntakeCount > 0 && <em className="intake-nav-badge">{pendingIntakeCount > 99 ? '99+' : pendingIntakeCount}</em>}</button>
+  }
+
   return (
-    <div className={`app-shell ${state.settings.sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
-      <aside className={`sidebar ${mobileNav ? 'sidebar-mobile-open' : ''}`}>
-        <div className="brand"><div className="brand-mark"><CheckCircle2 size={22}/></div><div><strong>学习计划</strong><small>{state.settings.planName}</small></div></div>
-        <nav>
-          {navItems.map(item => {
-            const Icon = item.icon
-            const intakeLabel = item.id === 'intake' && pendingIntakeCount ? `${item.label}，${pendingIntakeCount} 项待安排内容` : item.label
-            const tutorialDisabled = Boolean(tutorialSession && !tutorialAllowsPage(tutorialSession.step, item.id))
-            return <button key={item.id} aria-label={intakeLabel} aria-disabled={tutorialDisabled || undefined} title={tutorialDisabled ? '教程中先完成当前步骤' : state.settings.sidebarCollapsed ? intakeLabel : undefined} className={`${page === item.id ? 'nav-active' : ''} ${tutorialDisabled ? 'tutorial-disabled-control' : ''}`.trim()} onClick={() => navigate(item.id)}><Icon size={19}/><span>{item.label}</span>{item.id === 'intake' && pendingIntakeCount > 0 && <em className="intake-nav-badge">{pendingIntakeCount > 99 ? '99+' : pendingIntakeCount}</em>}</button>
-          })}
+    <div className={`app-shell ${desktop ? `mac-shell ${macCollapsed ? 'mac-sidebar-hidden' : ''}` : state.settings.sidebarCollapsed ? 'sidebar-collapsed' : ''}`}
+      style={desktop ? macSidebar.style : undefined}>
+      {desktop && <MacSidebarToggle collapsed={macCollapsed} restricted={tutorialRestricted}
+        onToggle={() => tutorialRestricted ? tutorialNotice('教程中暂时保持当前布局') : macSidebar.toggle()}/>}
+      <aside id="planner-sidebar" {...(macCollapsed ? { inert: '' } : {})} aria-hidden={macCollapsed || undefined}
+        className={`sidebar ${mobileNav ? 'sidebar-mobile-open' : ''}`}>
+        {desktop && <div className="mac-sidebar-head" data-tauri-drag-region aria-hidden="true"/>}
+        <SidebarBrand value={brandAppearance} planName={state.settings.planName}/>
+        <nav aria-label="主导航">
+          {(desktop ? navItems.filter(item => item.id !== 'settings') : navItems).map(navButton)}
         </nav>
         <div className="sidebar-bottom">
-          <a className="sidebar-repo-link" href={GITHUB_REPO_URL} target="_blank" rel="noreferrer" title={state.settings.sidebarCollapsed ? 'GitHub 仓库' : undefined}><Github size={18}/><span>GitHub 仓库</span><ArrowUpRight className="sidebar-repo-arrow" size={14}/></a>
           <div className={`sync-status ${sessionUser && !tutorialActive ? 'online' : ''} ${syncStatus === 'error' && !tutorialActive ? 'sync-error' : ''}`}>{tutorialActive || !sessionUser ? <CloudOff size={16}/> : <Cloud size={16}/>}<span>{tutorialActive ? '交互教程 · 独立本地空间' : !sessionUser ? '游客 · 仅本地保存' : syncStatus === 'restoring' ? '正在从云端恢复' : syncStatus === 'queued' ? '已保存到本机 · 等待云同步' : syncStatus === 'saving' ? '正在同步到云端' : syncStatus === 'error' ? '云同步失败' : cloudReady ? '已自动保存到云端' : '等待初始化个人计划'}</span></div>
-          <button className={`collapse-button ${tutorialRestricted ? 'tutorial-disabled-control' : ''}`} aria-disabled={tutorialRestricted || undefined} title={tutorialRestricted ? '教程中保持当前布局' : state.settings.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-label={state.settings.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'} onClick={() => tutorialRestricted ? tutorialNotice('教程中暂时保持当前布局') : updateSettings({ sidebarCollapsed: !state.settings.sidebarCollapsed })}><ChevronLeft size={18}/><span>{state.settings.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}</span></button>
+          {!desktop && <button className={`collapse-button ${tutorialRestricted ? 'tutorial-disabled-control' : ''}`} aria-disabled={tutorialRestricted || undefined} title={tutorialRestricted ? '教程中保持当前布局' : state.settings.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'} aria-label={state.settings.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'} onClick={() => tutorialRestricted ? tutorialNotice('教程中暂时保持当前布局') : updateSettings({ sidebarCollapsed: !state.settings.sidebarCollapsed })}><ChevronLeft size={18}/><span>{state.settings.sidebarCollapsed ? '展开侧边栏' : '收起侧边栏'}</span></button>}
           <small className="sidebar-version">v{APP_VERSION}</small>
+          {desktop && <nav aria-label="偏好设置">{navButton(navItems[navItems.length - 1])}</nav>}
         </div>
+        {desktop && !macCollapsed && !tutorialRestricted && <MacSidebarResize width={macSidebar.width} onResize={macSidebar.resize}/>}
       </aside>
       {mobileNav && <button className="mobile-overlay" onClick={() => setMobileNav(false)} aria-label="关闭菜单"/>}
       <main ref={mainAreaRef} className="main-area">
         <header className="topbar">
-          <button className="icon-button mobile-menu" aria-label="打开菜单" onClick={() => setMobileNav(true)}><Menu size={21}/></button>
+          {desktop && <div className="mac-toolbar-glass" aria-hidden="true"><span/><span/><span/></div>}
+          {!desktop && <button className="icon-button mobile-menu" aria-label="打开菜单" onClick={() => setMobileNav(true)}><Menu size={21}/></button>}
           <div className="page-heading"><h1>{navItems.find(n => n.id === page)?.label}</h1><span>{tutorialActive ? format(parseISO(effectiveToday), 'yyyy年M月d日') : format(new Date(), 'yyyy年M月d日')}</span></div>
+          {desktop && <div className="mac-toolbar-drag" data-tauri-drag-region aria-hidden="true"/>}
           <div className="topbar-actions"><ActiveTimerReturnButton onOpen={() => tutorialRestricted ? tutorialNotice('教程中先完成当前步骤，再进入专注计时') : navigate('timer')}/><button data-tutorial-target={tutorialRestricted && (tutorialStepValue === 'repair-entry' || tutorialStepValue === 'future-entry') ? 'replan-center' : undefined} aria-disabled={tutorialRestricted && tutorialStepValue !== 'repair-entry' && tutorialStepValue !== 'future-entry' ? true : undefined} className={`secondary-button ${tutorialRestricted && tutorialStepValue !== 'repair-entry' && tutorialStepValue !== 'future-entry' ? 'tutorial-disabled-control' : ''}`} aria-label={currentIssueCount ? `计划有 ${currentIssueCount} 个问题，打开处理` : '打开计划变化入口'} onClick={() => openAdjustment()}><RefreshCw size={16}/><span>{tutorialActive && tutorialStepValue === 'repair-entry' ? `${currentIssueCount} 个计划问题` : currentIssueCount ? `${currentIssueCount} 个问题需处理` : '计划有变化'}</span></button>{tutorialActive && tutorialStepValue === 'free' && <button className="secondary-button" onClick={() => void exitTutorial(false)}>返回我的计划</button>}</div>
         </header>
-        {tutorialActive && tutorialCoachConfig && tutorialStepValue && <TutorialCoachmark step={tutorialStepValue} config={tutorialCoachConfig} onRestart={() => { void restartTutorial() }} onExit={() => { void exitTutorial(false) }}/>}
-        <div className="page-content">
-          {page === 'today' && <TodayPage onTaskSaved={setActionNotice} onNavigate={navigate} onPrepared={openPrepared} onAddTask={date => openAddTask(date, 'prefer-date')} onReview={openReview} todayOverride={tutorialSession?.anchorDate} tutorialMode={tutorialRestricted} tutorialStep={tutorialStepValue} tutorialTargetId={tutorialStepValue === 'execute-partial' ? TUTORIAL_PARTIAL_ASSIGNMENT_ID : TUTORIAL_EXECUTE_ASSIGNMENT_ID} onTutorialTaskRecorded={mode => { if (mode === 'complete') advanceTutorialStable('execute-complete', 'execute-partial'); else advanceTutorialStable('execute-partial', 'review-entry') }} onTutorialBlocked={tutorialNotice}/>}
-          {page === 'calendar' && <CalendarPage onPrepared={openPrepared} onOpenAdjustment={date => openAdjustment(date, 'current-conflicts')} onAddTask={date => openAddTask(date, 'prefer-date')} tutorialMode={tutorialRestricted} tutorialHighlightDates={tutorialSession?.highlightDates} onTutorialBlocked={tutorialNotice}/>}
-          {page === 'tasks' && <TasksPage onOpenIntake={() => navigate('intake')} onPrepared={openPrepared} tutorialMode={tutorialRestricted} onTutorialBlocked={tutorialNotice}/>}
-          <Suspense fallback={<div className="page-loading"><div className="spinner"/><p>正在载入页面……</p></div>}>
-            {page === 'intake' && <IntakePage onPrepared={openPrepared} onNavigate={target => navigate(target)} onAddTask={batchId => openAddTask(undefined, 'system', batchId)} addRequest={intakeAddRequest} onAddRequestHandled={() => setIntakeAddRequest(undefined)} tutorialMode={tutorialRestricted && tutorialPageForStep(tutorialStepValue!) === 'intake'} tutorialStep={tutorialStepValue} tutorialText={tutorialSession ? tutorialNaturalLanguageText(tutorialSession.anchorDate) : undefined} onTutorialNaturalOpen={() => advanceTutorialStable('intake-entry', 'intake-source')} onTutorialParsed={() => advanceTutorialStable('intake-source', 'intake-parse')} onTutorialImported={advanceTutorialAfterImport} onTutorialGoalLinked={tutorialGoalLinked} onStartTutorial={() => setTutorialOfferOpen(true)} onTutorialBlocked={tutorialNotice}/>}
-            {page === 'goals' && <GoalsPage onPrepared={openPrepared} tutorialMode={tutorialRestricted && tutorialPageForStep(tutorialStepValue!) === 'goals'} tutorialStep={tutorialStepValue} onTutorialExistingViewed={() => { void enterTutorialIntake() }} onTutorialGoalCreated={tutorialGoalCreated} onTutorialBlocked={tutorialNotice}/>}
-            {page === 'stats' && <StatsPage onOpenReplan={date => openAdjustment(date, 'current-conflicts')} tutorialMode={tutorialRestricted && (tutorialStepValue === 'stats' || tutorialStepValue === 'stats-detail')} onTutorialExpanded={tutorialStatsExpanded}/>}
-            {page === 'export' && <ExportPage onNavigate={target => navigate(target)}/>}
-            {page === 'feedback' && <FeedbackPage/>}
-            {page === 'guide' && <GuidePage onNavigate={target => navigate(target)} onStartTutorial={() => setTutorialOfferOpen(true)}/>}
-          </Suspense>
-          {page === 'settings' && <SettingsPage sessionUserId={sessionUser?.id} sessionEmail={sessionUser?.email} cloudMessage={cloudMessage} onCloudUpload={uploadCloudNow} onPrepared={openPrepared} onStartTutorial={() => setTutorialOfferOpen(true)}/>}
+        <div className={desktop ? 'mac-page-scroll' : undefined} ref={pageScrollRef}
+          role={desktop ? 'region' : undefined} aria-label={desktop ? '页面内容' : undefined} tabIndex={desktop ? 0 : undefined}>
+          {tutorialActive && tutorialCoachConfig && tutorialStepValue && <TutorialCoachmark step={tutorialStepValue} config={tutorialCoachConfig} onRestart={() => { void restartTutorial() }} onExit={() => { void exitTutorial(false) }}/>}
+          <div className="page-content">
+            {page === 'today' && <TodayPage onTaskSaved={setActionNotice} onNavigate={navigate} onPrepared={openPrepared} onAddTask={date => openAddTask(date, 'prefer-date')} onReview={openReview} todayOverride={tutorialSession?.anchorDate} tutorialMode={tutorialRestricted} tutorialStep={tutorialStepValue} tutorialTargetId={tutorialStepValue === 'execute-partial' ? TUTORIAL_PARTIAL_ASSIGNMENT_ID : TUTORIAL_EXECUTE_ASSIGNMENT_ID} onTutorialTaskRecorded={mode => { if (mode === 'complete') advanceTutorialStable('execute-complete', 'execute-partial'); else advanceTutorialStable('execute-partial', 'review-entry') }} onTutorialBlocked={tutorialNotice}/>}
+            {page === 'calendar' && <CalendarPage onPrepared={openPrepared} onOpenAdjustment={date => openAdjustment(date, 'current-conflicts')} onAddTask={date => openAddTask(date, 'prefer-date')} tutorialMode={tutorialRestricted} tutorialHighlightDates={tutorialSession?.highlightDates} onTutorialBlocked={tutorialNotice}/>}
+            {page === 'tasks' && <TasksPage onOpenIntake={() => navigate('intake')} onPrepared={openPrepared} tutorialMode={tutorialRestricted} onTutorialBlocked={tutorialNotice}/>}
+            <Suspense fallback={<div className="page-loading"><div className="spinner"/><p>正在载入页面……</p></div>}>
+              {page === 'intake' && <IntakePage onPrepared={openPrepared} onNavigate={target => navigate(target)} onAddTask={batchId => openAddTask(undefined, 'system', batchId)} addRequest={intakeAddRequest} onAddRequestHandled={() => setIntakeAddRequest(undefined)} tutorialMode={tutorialRestricted && tutorialPageForStep(tutorialStepValue!) === 'intake'} tutorialStep={tutorialStepValue} tutorialText={tutorialSession ? tutorialNaturalLanguageText(tutorialSession.anchorDate) : undefined} onTutorialNaturalOpen={() => advanceTutorialStable('intake-entry', 'intake-source')} onTutorialParsed={() => advanceTutorialStable('intake-source', 'intake-parse')} onTutorialImported={advanceTutorialAfterImport} onTutorialGoalLinked={tutorialGoalLinked} onStartTutorial={() => setTutorialOfferOpen(true)} onTutorialBlocked={tutorialNotice}/>}
+              {page === 'goals' && <GoalsPage onPrepared={openPrepared} tutorialMode={tutorialRestricted && tutorialPageForStep(tutorialStepValue!) === 'goals'} tutorialStep={tutorialStepValue} onTutorialExistingViewed={() => { void enterTutorialIntake() }} onTutorialGoalCreated={tutorialGoalCreated} onTutorialBlocked={tutorialNotice}/>}
+              {page === 'stats' && <StatsPage onOpenReplan={date => openAdjustment(date, 'current-conflicts')} tutorialMode={tutorialRestricted && (tutorialStepValue === 'stats' || tutorialStepValue === 'stats-detail')} onTutorialExpanded={tutorialStatsExpanded}/>}
+              {page === 'export' && <ExportPage onNavigate={target => navigate(target)}/>}
+              {page === 'feedback' && <FeedbackPage/>}
+              {page === 'guide' && <GuidePage onNavigate={target => navigate(target)} onStartTutorial={() => setTutorialOfferOpen(true)}/>}
+            </Suspense>
+            {page === 'settings' && <SettingsPage sessionUserId={sessionUser?.id} sessionEmail={sessionUser?.email} cloudMessage={cloudMessage} onCloudUpload={uploadCloudNow} onPrepared={openPrepared} onStartTutorial={() => setTutorialOfferOpen(true)}
+              sidebarAppearance={<SidebarAppearanceSettings value={brandAppearance} planName={state.settings.planName} saved={brandAppearanceSaved} onChange={updateBrandAppearance}/>}/>}
+          </div>
         </div>
       </main>
       <Modal open={tutorialOfferOpen} title="体验完整流程" onClose={() => { markTutorialOfferDismissed(); setTutorialOfferOpen(false) }}>
@@ -1331,7 +1365,7 @@ export default function App() {
           <button onClick={() => void initializeAccount('blank')}><strong>直接从空白开始</strong><span>创建新的账号计划；游客数据仍独立保留在本机。</span></button>
         </div>
       </Modal>
-      <PwaUpdatePrompt />
+      {import.meta.env.MODE !== 'desktop' && <PwaUpdatePrompt />}
       {tutorialBlockedNotice && <div className="tutorial-blocked-notice" role="status">{tutorialBlockedNotice}</div>}
       {!localTables && <Analytics />}
     </div>
@@ -1888,6 +1922,7 @@ function CalendarPage({ onPrepared, onOpenAdjustment, onAddTask, tutorialMode = 
   }
   const currentCalendarMonth = format(month, 'yyyy-MM')
   const openCalendarPrint = () => {
+    if (desktop) return void printDesktop(buildCalendarPrintHtml(state, currentCalendarMonth))
     const reportWindow = window.open('', '_blank')
     if (!reportWindow) {
       setCalendarExportNotice('浏览器阻止了月历窗口，请允许本站打开新窗口后重试。')
@@ -1904,7 +1939,7 @@ function CalendarPage({ onPrepared, onOpenAdjustment, onAddTask, tutorialMode = 
   const downloadCalendarImage = () => {
     setCalendarExportNotice('正在生成当前月份 PNG……')
     void downloadSvgAsPng(`${safeExportName(state.settings.planName)}-${currentCalendarMonth}-calendar.png`, buildCalendarSvg(state, currentCalendarMonth))
-      .then(() => setCalendarExportNotice('月历 PNG 已开始下载。'))
+      .then(saved => setCalendarExportNotice(!saved ? '' : desktop ? '月历 PNG 已保存。' : '月历 PNG 已开始下载。'))
       .catch(error => setCalendarExportNotice(error instanceof Error ? error.message : '月历图片生成失败，请稍后重试。'))
   }
   const openOverflow = (date: string, event: React.MouseEvent) => {
@@ -2472,7 +2507,7 @@ function TasksPage({ onOpenIntake, onPrepared, tutorialMode = false, onTutorialB
   </>
 }
 
-function SettingsPage({ sessionUserId, sessionEmail, cloudMessage, onCloudUpload, onPrepared, onStartTutorial }: { sessionUserId?: string; sessionEmail?: string; cloudMessage?: string; onCloudUpload: () => Promise<string>; onPrepared: (state: AppState, event: PlanChangeEvent) => void; onStartTutorial: () => void }) {
+function SettingsPage({ sessionUserId, sessionEmail, cloudMessage, onCloudUpload, onPrepared, onStartTutorial, sidebarAppearance }: { sessionUserId?: string; sessionEmail?: string; cloudMessage?: string; onCloudUpload: () => Promise<string>; onPrepared: (state: AppState, event: PlanChangeEvent) => void; onStartTutorial: () => void; sidebarAppearance: React.ReactNode }) {
   const { state, namespace, updateSettings, undo, canUndo, replaceState, resetAll, restoreReplanHistory, previewPlanVersion, restorePlanVersion } = useApp()
   const [email,setEmail]=useState('')
   const [password,setPassword]=useState('')
@@ -2481,7 +2516,7 @@ function SettingsPage({ sessionUserId, sessionEmail, cloudMessage, onCloudUpload
   const [planNameDraft,setPlanNameDraft]=useState(state.settings.planName)
   const [subjectDraft,setSubjectDraft]=useState('')
   const [versionOpen,setVersionOpen]=useState<AppState['planVersions'][number]>()
-  const [replacementPreview,setReplacementPreview]=useState<{label:string;state:AppState}>()
+  const [replacementPreview,setReplacementPreview]=useState<{label:string;state:AppState;original?:AppState}>()
   const [recoverySnapshots,setRecoverySnapshots]=useState<DataRecoverySnapshot[]>([])
   const fileRef=useRef<HTMLInputElement>(null)
   useEffect(() => setPlanNameDraft(state.settings.planName), [state.settings.planName])
@@ -2489,12 +2524,41 @@ function SettingsPage({ sessionUserId, sessionEmail, cloudMessage, onCloudUpload
   const versionDiff = versionOpen ? previewPlanVersion(versionOpen.id) : undefined
   const exportJson=()=>downloadBlob(JSON.stringify(state,null,2),`study-plan-v0.8-${todayISO()}.json`,'application/json')
   const exportCsv=()=>{const groups=new Map(state.taskGroups.map(group=>[group.id,group]));const rows=[['科目/类别','任务','计划日期','状态','预计分钟','实际分钟','进度','优先级','排期来源','用户意图']];for(const item of state.assignments){const group=taskCategory(groups,item);if(group)rows.push([group.subject,item.title,item.scheduledDate??'',item.status,String(item.estimatedMinutes),String(item.actualMinutes),String(item.progress),String(group.priority),item.scheduleSource,item.intentStrength])}downloadBlob('\ufeff'+rows.map(row=>row.map(csvEscape).join(',')).join('\n'),`study-plan-${todayISO()}.csv`,'text/csv;charset=utf-8')}
-  const importJson=(file:File)=>{const reader=new FileReader();reader.onload=()=>{void(async()=>{try{const parsed=JSON.parse(String(reader.result)) as unknown;const validation=validateStateInput(parsed,'json');if(!validation.success||!validation.data){await preserveRecoverySnapshot(namespace,parsed,'invalid-data','json',validation.issues);setRecoverySnapshots(await listRecoverySnapshots(namespace));window.alert(`无法识别这个备份文件。\n\n${validation.issues.slice(0,4).join('\n')}`);return}const incomingVersion=Number(validation.data.schemaVersion??validation.data.version??0);if(incomingVersion<SCHEMA_VERSION)await preserveRecoverySnapshot(namespace,parsed,'before-migration','json');await preserveRecoverySnapshot(namespace,state,'before-replacement','json');setRecoverySnapshots(await listRecoverySnapshots(namespace));setReplacementPreview({label:`导入备份：${file.name}`,state:normalizeState(validation.data)})}catch{window.alert('无法识别这个备份文件。')}})()};reader.readAsText(file)}
+  const importJson = async (file: File) => {
+    try {
+      const parsed: unknown = JSON.parse(await file.text())
+      const validation = validateBackup(parsed, 'json')
+      if (!validation.success || !validation.data) {
+        await preserveRecoverySnapshot(namespace, parsed, 'invalid-data', 'json', validation.issues)
+        setRecoverySnapshots(await listRecoverySnapshots(namespace))
+        window.alert(`无法识别这个备份文件。\n\n${validation.issues.slice(0, 4).join('\n')}`)
+        return
+      }
+      const incomingVersion = validation.data.schemaVersion ?? validation.data.version
+      if (incomingVersion < SCHEMA_VERSION) await preserveRecoverySnapshot(namespace, parsed, 'before-migration', 'json')
+      await preserveRecoverySnapshot(namespace, state, 'before-replacement', 'json')
+      setRecoverySnapshots(await listRecoverySnapshots(namespace))
+      setReplacementPreview({ label: `导入备份：${file.name}`, state: normalizeReplacement(validation.data), original: state })
+    } catch {
+      window.alert('无法读取备份或保存恢复副本，未覆盖当前计划。')
+    }
+  }
   const login=async(kind:'in'|'up')=>{try{setAuthMessage('处理中……');await(kind==='in'?signIn(email,password):signUp(email,password));setAuthMessage(kind==='in'?'登录成功，正在恢复云端计划':'注册请求已提交，请检查邮箱。')}catch(error){setAuthMessage(error instanceof Error?error.message:'操作失败')}}
   const cloudUpload=async()=>{try{const timestamp=await onCloudUpload();setAuthMessage(`已同步：${new Date(timestamp).toLocaleString()}`)}catch(error){setAuthMessage(error instanceof Error?error.message:'同步失败')}}
   const cloudDownload=async()=>{try{const cloud=await downloadSnapshot(sessionUserId);if(!cloud){setAuthMessage('云端尚无数据');return}setReplacementPreview({label:'从云端恢复当前计划',state:normalizeState({...cloud.state,replanHistory:state.replanHistory,conflictBackups:state.conflictBackups,planVersions:state.planVersions})})}catch(error){setAuthMessage(error instanceof Error?error.message:'下载失败')}}
   const restoreConflict=(raw:string)=>{try{const parsed=JSON.parse(raw) as AppState;setReplacementPreview({label:'恢复同步冲突备份',state:normalizeState(parsed)})}catch{window.alert('冲突备份已损坏，无法恢复。')}}
-  const openRecoverySnapshot=(snapshot:DataRecoverySnapshot)=>{try{const parsed=JSON.parse(snapshot.raw) as unknown;const validation=validateStateInput(parsed,'snapshot');if(!validation.success||!validation.data){window.alert(`这个副本仍然损坏，建议先下载后人工检查。\n\n${validation.issues.slice(0,4).join('\n')}`);return}setReplacementPreview({label:`恢复安全副本：${new Date(snapshot.createdAt).toLocaleString()}`,state:normalizeState(validation.data)})}catch{window.alert('这个副本不是有效 JSON，可下载后人工检查。')}}
+  const openRecoverySnapshot=(snapshot:DataRecoverySnapshot)=>{try{const parsed=JSON.parse(snapshot.raw) as unknown;const validation=validateBackup(parsed,'snapshot');if(!validation.success||!validation.data){window.alert(`这个副本仍然损坏，建议先下载后人工检查。\n\n${validation.issues.slice(0,4).join('\n')}`);return}setReplacementPreview({label:`恢复安全副本：${new Date(snapshot.createdAt).toLocaleString()}`,state:normalizeReplacement(validation.data),original:state})}catch{window.alert('这个副本不是有效 JSON，可下载后人工检查。')}}
+  const confirmReplacement = () => {
+    if (!replacementPreview) return
+    if (desktop && replacementPreview.original && replacementPreview.original !== state) {
+      setReplacementPreview(undefined)
+      window.alert('当前计划已更新，请重新导入并核对预览。')
+      return
+    }
+    replaceState(replacementPreview.state, true)
+    setReplacementPreview(undefined)
+    setAuthMessage('已完成恢复，可使用“恢复上一步”撤销')
+  }
   const recoveryReason=(reason:DataRecoverySnapshot['reason'])=>reason==='before-migration'?'迁移前自动备份':reason==='invalid-data'?'已隔离的损坏数据':reason==='before-replacement'?'覆盖前自动备份':'云同步冲突副本'
   const addSubject=()=>{const value=subjectDraft.trim();if(!value)return;updateSettings({customSubjects:Array.from(new Set([...state.settings.customSubjects,value]))});setSubjectDraft('')}
   const prepareSettingsChange = (patch: Partial<AppState['settings']>, title: string, type: PlanChangeEvent['type'] = 'rule-change') => {
@@ -2547,7 +2611,17 @@ function SettingsPage({ sessionUserId, sessionEmail, cloudMessage, onCloudUpload
   return <div className="settings-stack">
     <SettingsSection title="演示教程" description="教程运行在独立演示空间，不会修改你的真实计划；也可以从“使用教程”页面重新打开。"><div className="button-wrap"><button className="secondary-button" onClick={onStartTutorial}>重新体验完整流程</button></div></SettingsSection>
     <SettingsSection title="计划基础" description="目标日期已统一迁移到“目标”页面，这里只保留计划边界和默认风格，避免多个可编辑真相。"><div className="form-grid"><label className="field span-2"><span>计划名称</span><input value={planNameDraft} onChange={event=>setPlanNameDraft(event.target.value)} onBlur={()=>planNameDraft!==state.settings.planName&&updateSettings({planName:planNameDraft})}/></label><label className="field"><span>开始日期</span><input type="date" value={state.settings.startDate} onChange={event=>prepareSettingsChange({startDate:event.target.value}, '调整计划开始日期', 'availability-change')}/></label><label className="field"><span>结束日期</span><input type="date" value={state.settings.endDate} onChange={event=>prepareSettingsChange({endDate:event.target.value}, '调整计划结束日期', 'availability-change')}/></label><label className="field"><span>默认排期风格</span><select value={state.settings.planningMode} onChange={event=>updateSettings({planningMode:event.target.value as AppState['settings']['planningMode']})}><option value="sprint">冲刺</option><option value="balanced">平衡</option><option value="relaxed">轻松</option></select></label></div></SettingsSection>
-    <SettingsSection title="显示" description="跟随系统适合多设备使用；深色模式会同步调整页面、弹窗、表单和统计图表的对比度。"><div className="form-grid"><label className="field"><span>颜色模式</span><select value={state.settings.theme} onChange={event=>updateSettings({theme:event.target.value as AppState['settings']['theme']})}><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label></div></SettingsSection>
+    <SettingsSection title="外观" description="调整显示效果和侧栏布局。布局、缩放和字体仅保存在本机。">
+      <div className="appearance-settings">
+        <section aria-labelledby="appearance-display">
+          <h3 id="appearance-display">显示</h3>
+          <DisplaySettings>
+            <label className="field"><span>颜色模式</span><select value={state.settings.theme} onChange={event=>updateSettings({theme:event.target.value as AppState['settings']['theme']})}><option value="system">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+          </DisplaySettings>
+        </section>
+        {sidebarAppearance}
+      </div>
+    </SettingsSection>
     <details className="settings-advanced"><summary>高级排期参数</summary><div className="settings-advanced-body">
     <SettingsSection title="排期偏好" description="这些是可解释的偏好和范围参数；硬约束、用户手动安排、锁定、执行状态与日期保护不会被静默突破。"><div className="form-grid three"><label className="field"><span>冻结近期天数</span><NumericInput commitMode="blur" min={0} max={7} value={state.settings.freezeDays} onValueChange={value=>updateSettings({freezeDays:value})}/></label><label className="field"><span>常规日最多任务</span><NumericInput commitMode="blur" min={1} max={100} value={state.settings.regularMaxTasks} onValueChange={value=>updateSettings({regularMaxTasks:value})}/></label><label className="field"><span>学习日最多任务</span><NumericInput commitMode="blur" min={1} max={100} value={state.settings.studyMaxTasks} onValueChange={value=>updateSettings({studyMaxTasks:value})}/></label><label className="field"><span>均衡方案目标利用率（%）</span><NumericInput commitMode="blur" min={50} max={100} value={Math.round(state.settings.targetUtilization*100)} onValueChange={value=>updateSettings({targetUtilization:value/100})}/></label><label className="field"><span>接近满载提示线（%）</span><NumericInput commitMode="blur" min={60} max={100} value={Math.round(state.settings.nearFullThreshold*100)} onValueChange={value=>updateSettings({nearFullThreshold:value/100})}/></label><label className="field"><span>缓冲日目标利用率（%）</span><NumericInput commitMode="blur" min={0} max={80} value={Math.round(state.settings.bufferUtilization*100)} onValueChange={value=>updateSettings({bufferUtilization:value/100})}/></label><label className="field"><span>小范围调整优先半径（天）</span><NumericInput commitMode="blur" min={1} max={14} value={state.settings.localRepairRadius} onValueChange={value=>updateSettings({localRepairRadius:value})}/></label><label className="field"><span>单日尽量最多新增任务</span><NumericInput commitMode="blur" min={0} max={10} value={state.settings.maxNewTasksPerDay} onValueChange={value=>updateSettings({maxNewTasksPerDay:value})}/></label><label className="field"><span>长任务判定阈值（分钟）</span><NumericInput commitMode="blur" min={30} max={600} value={state.settings.longTaskThresholdMinutes} onValueChange={value=>updateSettings({longTaskThresholdMinutes:value})}/><small>预计时长 ≥ 该值算长任务（默认 90）</small></label><label className="field"><span>学习日最多长任务数</span><NumericInput commitMode="blur" min={0} max={20} value={state.settings.longTaskMaxPerDay} onValueChange={value=>updateSettings({longTaskMaxPerDay:value})}/><small>每天最多安排几个长任务（默认 2）</small></label><label className="field"><span>其他日期最多长任务数</span><NumericInput commitMode="blur" min={0} max={20} value={state.settings.longTaskMaxPerDayLight} onValueChange={value=>updateSettings({longTaskMaxPerDayLight:value})}/><small>常规日/外出日等（默认 1）</small></label><label className="field"><span>单日负载变化预算（%容量）</span><NumericInput commitMode="blur" min={0} max={100} value={Math.round(state.settings.maxLoadChangeRatio*100)} onValueChange={value=>updateSettings({maxLoadChangeRatio:value/100})}/></label><label className="field"><span>单类别建议占比上限（%）</span><NumericInput commitMode="blur" min={30} max={100} value={Math.round(state.settings.subjectShareLimit*100)} onValueChange={value=>updateSettings({subjectShareLimit:value/100})}/></label></div></SettingsSection>
     <SettingsSection title="每日容量" description="容量是默认硬上限。今天已经学习的实际时间会消耗容量，即使该任务不计入正式统计。"><div className="form-grid three"><label className="field"><span>常规日（分钟）</span><NumericInput commitMode="blur" min={0} max={1440} value={state.settings.regularMinutes} onValueChange={value=>prepareSettingsChange({regularMinutes:value}, '调整常规日默认容量', 'availability-change')}/></label><label className="field"><span>学习日（分钟）</span><NumericInput commitMode="blur" min={0} max={1440} value={state.settings.studyMinutes} onValueChange={value=>prepareSettingsChange({studyMinutes:value}, '调整学习日默认容量', 'availability-change')}/></label><label className="field"><span>旅游日（分钟）</span><NumericInput commitMode="blur" min={0} max={1440} value={state.settings.travelMinutes} onValueChange={value=>prepareSettingsChange({travelMinutes:value}, '调整旅游日默认容量', 'availability-change')}/></label></div><div className="toggle-grid"><Toggle checked={state.settings.countWordsTime} onChange={value=>updateSettings({countWordsTime:value})} label="把每日单词计入正式计划与统计时间"/><Toggle checked={state.settings.showWarnings} onChange={value=>updateSettings({showWarnings:value})} label="显示进度风险提醒"/><Toggle checked={state.settings.optionalReview} onChange={value=>updateSettings({optionalReview:value})} label="当天任务全部完成时自动打开复盘（入口始终保留）"/><Toggle checked={state.settings.keepOfflineOnLogout} onChange={value=>updateSettings({keepOfflineOnLogout:value})} label="退出登录后保留个人离线缓存"/></div></SettingsSection>
@@ -2560,10 +2634,10 @@ function SettingsPage({ sessionUserId, sessionEmail, cloudMessage, onCloudUpload
     <SettingsSection title="计划版本与恢复" description="重大变更保存为本机版本，最多 10 个。完整历史当前仅存于此设备，不进入普通 Supabase 自动保存载荷。"><div className="history-list">{state.planVersions.length?[...state.planVersions].reverse().map(version=><div className="history-row" key={version.id}><div><strong>{version.reason}</strong><span>{new Date(version.timestamp).toLocaleString()} · 移动 {version.summary.movedTaskCount} 项 · 影响 {version.summary.affectedDateCount} 日</span><small>本机版本 · schema v{version.schemaVersion}</small></div><div className="button-wrap"><button className="secondary-button" onClick={()=>setVersionOpen(version)}>查看恢复差异</button></div></div>):<p className="muted-text">还没有重大计划版本。</p>}</div></SettingsSection>
     {state.replanHistory.length > 0 && <SettingsSection title="旧版恢复记录" description="仅在检测到旧版本历史时显示。"><div className="history-list">{[...state.replanHistory].reverse().map(entry=><div className="history-row" key={entry.id}><div><strong>{entry.label}</strong><span>{new Date(entry.createdAt).toLocaleString()} · 移动 {entry.moveCount} 项</span></div><div className="button-wrap">{entry.afterSnapshot&&<button className="secondary-button" onClick={()=>setHistoryEntry(entry)}>查看差异</button>}<button className="secondary-button" onClick={()=>restoreReplanHistory(entry.id)}>恢复</button></div></div>)}</div></SettingsSection>}
     </div></details>
-    <SettingsSection title="数据与恢复" description={`当前数据空间：${namespace==='guest'?'游客演示':sessionEmail??'个人账号'}。JSON 备份可能包含个人计划，请妥善保管。`}><div className="button-wrap"><button className="secondary-button" onClick={exportJson}><Download size={16}/>导出 JSON</button><button className="secondary-button" onClick={exportCsv}><FileDown size={16}/>导出 CSV</button><button className="secondary-button" onClick={()=>window.print()}><FileDown size={16}/>打印 / 导出 PDF</button><button className="secondary-button" onClick={()=>fileRef.current?.click()}><Upload size={16}/>导入 JSON</button><input ref={fileRef} type="file" accept="application/json" hidden onChange={event=>event.target.files?.[0]&&importJson(event.target.files[0])}/><button className="secondary-button" disabled={!canUndo} onClick={undo}><RotateCcw size={16}/>恢复上一步</button>{namespace==='guest'&&<><button className="secondary-button" onClick={()=>window.confirm('恢复完整功能演示计划？当前游客修改会被覆盖。')&&resetAll('demo')}>恢复演示计划</button><button className="secondary-button" onClick={()=>window.confirm('从空白计划开始？当前游客数据会被清空。')&&resetAll('blank')}>从空白开始</button></>}<button className="danger-button" onClick={()=>window.confirm('确认重置当前数据空间？请先导出备份。')&&resetAll(namespace==='guest'?'demo':'blank')}><Trash2 size={16}/>重置计划</button></div>{state.conflictBackups.length>0&&<div className="conflict-backups"><strong>同步冲突备份</strong><p>不同设备冲突会保留副本，不静默覆盖。</p>{state.conflictBackups.slice(-5).reverse().map((raw,index)=><div key={index}><span>备份 {state.conflictBackups.length-index}</span><div className="button-wrap"><button className="text-button" onClick={()=>restoreConflict(raw)}>恢复</button><button className="text-button" onClick={()=>downloadBlob(raw,`study-plan-conflict-${index+1}.json`,'application/json')}>下载</button></div></div>)}</div>}</SettingsSection>
+    <SettingsSection title="数据与恢复" description={`当前数据空间：${namespace==='guest'?'游客演示':sessionEmail??'个人账号'}。JSON 备份可能包含个人计划，请妥善保管。`}><div className="button-wrap"><button className="secondary-button" onClick={exportJson}><Download size={16}/>导出 JSON</button><button className="secondary-button" onClick={exportCsv}><FileDown size={16}/>导出 CSV</button><button className="secondary-button" onClick={()=>desktop ? void printDesktop() : window.print()}><FileDown size={16}/>打印 / 导出 PDF</button><button className="secondary-button" onClick={()=>fileRef.current?.click()}><Upload size={16}/>导入 JSON</button><input ref={fileRef} type="file" accept="application/json" hidden onChange={event=>{const file=event.target.files?.[0];event.target.value='';if(file)void importJson(file)}}/><button className="secondary-button" disabled={!canUndo} onClick={undo}><RotateCcw size={16}/>恢复上一步</button>{namespace==='guest'&&<><button className="secondary-button" onClick={()=>window.confirm('恢复完整功能演示计划？当前游客修改会被覆盖。')&&resetAll('demo')}>恢复演示计划</button><button className="secondary-button" onClick={()=>window.confirm('从空白计划开始？当前游客数据会被清空。')&&resetAll('blank')}>从空白开始</button></>}<button className="danger-button" onClick={()=>window.confirm('确认重置当前数据空间？请先导出备份。')&&resetAll(namespace==='guest'?'demo':'blank')}><Trash2 size={16}/>重置计划</button></div>{state.conflictBackups.length>0&&<div className="conflict-backups"><strong>同步冲突备份</strong><p>不同设备冲突会保留副本，不静默覆盖。</p>{state.conflictBackups.slice(-5).reverse().map((raw,index)=><div key={index}><span>备份 {state.conflictBackups.length-index}</span><div className="button-wrap"><button className="text-button" onClick={()=>restoreConflict(raw)}>恢复</button><button className="text-button" onClick={()=>downloadBlob(raw,`study-plan-conflict-${index+1}.json`,'application/json')}>下载</button></div></div>)}</div>}</SettingsSection>
     {supabaseConfigured && <SettingsSection title="账号与同步" description="登录不会覆盖游客计划；首次使用账号时可选择是否导入。">{sessionEmail?<div className="cloud-panel"><div><Cloud size={20}/><span>已登录：{sessionEmail}</span></div><div className="button-wrap"><button className="secondary-button" onClick={cloudUpload}>立即上传</button><button className="secondary-button" onClick={cloudDownload}>从云端恢复</button><button className="secondary-button" onClick={()=>signOut()}>退出登录</button></div></div>:<div className="auth-form"><input type="email" placeholder="邮箱" value={email} onChange={event=>setEmail(event.target.value)}/><input type="password" placeholder="密码" value={password} onChange={event=>setPassword(event.target.value)}/><button className="primary-button" onClick={()=>login('in')}>登录</button><button className="secondary-button" onClick={()=>login('up')}>注册</button></div>}{(authMessage||cloudMessage)&&<p className="settings-message">{authMessage||cloudMessage}</p>}</SettingsSection>}
 
-    <Modal open={Boolean(replacementPreview)} title="覆盖当前计划前预览" onClose={()=>setReplacementPreview(undefined)} wide mobileFullscreen>{replacementPreview&&<><p><strong>{replacementPreview.label}</strong></p><div className="proposal-summary-grid"><div><strong>{state.assignments.length} → {replacementPreview.state.assignments.length}</strong><span>任务</span></div><div><strong>{state.goals.length} → {replacementPreview.state.goals.length}</strong><span>目标</span></div><div><strong>{state.calendarConstraints.length} → {replacementPreview.state.calendarConstraints.length}</strong><span>日期约束</span></div><div><strong>{state.assignments.filter(item=>item.status==='done').length} → {replacementPreview.state.assignments.filter(item=>item.status==='done').length}</strong><span>已完成记录</span></div></div><div className="alert warning"><Sparkles size={18}/><div><strong>当前状态会先进入撤销历史</strong><span>恢复或导入后可立即使用“恢复上一步”；本机计划版本不会被普通云端恢复覆盖。</span></div></div><div className="modal-actions"><button className="secondary-button" onClick={()=>setReplacementPreview(undefined)}>取消</button><button className="primary-button" onClick={()=>{replaceState(replacementPreview.state,true);setReplacementPreview(undefined);setAuthMessage('已完成恢复，可使用“恢复上一步”撤销')}}>确认覆盖</button></div></>}</Modal>
+    <Modal open={Boolean(replacementPreview)} title="覆盖当前计划前预览" onClose={()=>setReplacementPreview(undefined)} wide mobileFullscreen>{replacementPreview&&<><p><strong>{replacementPreview.label}</strong></p><div className="proposal-summary-grid"><div><strong>{state.assignments.length} → {replacementPreview.state.assignments.length}</strong><span>任务</span></div><div><strong>{state.goals.length} → {replacementPreview.state.goals.length}</strong><span>目标</span></div><div><strong>{state.calendarConstraints.length} → {replacementPreview.state.calendarConstraints.length}</strong><span>日期约束</span></div><div><strong>{state.assignments.filter(item=>item.status==='done').length} → {replacementPreview.state.assignments.filter(item=>item.status==='done').length}</strong><span>已完成记录</span></div></div><div className="alert warning"><Sparkles size={18}/><div><strong>当前状态会先进入撤销历史</strong><span>恢复或导入后可立即使用“恢复上一步”；本机计划版本不会被普通云端恢复覆盖。</span></div></div><div className="modal-actions"><button className="secondary-button" onClick={()=>setReplacementPreview(undefined)}>取消</button><button className="primary-button" onClick={confirmReplacement}>确认覆盖</button></div></>}</Modal>
     <SettingsSection title="数据恢复中心" description="迁移、覆盖或发现损坏数据前自动保留原始副本。副本只在本机保存，可先下载再决定是否恢复。">
       {recoverySnapshots.length ? <div className="history-list recovery-list">{[...recoverySnapshots].reverse().map(snapshot=><div className="history-row" key={snapshot.id}><div><strong>{recoveryReason(snapshot.reason)}</strong><span>{new Date(snapshot.createdAt).toLocaleString()} · {snapshot.source} · schema v{snapshot.schemaVersion??'未知'}</span>{snapshot.issues?.length&&<small>{snapshot.issues.slice(0,2).join('；')}</small>}</div><div className="button-wrap"><button className="secondary-button" onClick={()=>openRecoverySnapshot(snapshot)}>检查并恢复</button><button className="text-button" onClick={()=>downloadBlob(snapshot.raw,`study-plan-recovery-${snapshot.createdAt.slice(0,10)}-${snapshot.id}.json`,'application/json')}>下载原始副本</button><button className="text-button danger-text" onClick={()=>{if(window.confirm('删除这个本机恢复副本？此操作不能撤销。'))void deleteRecoverySnapshot(namespace,snapshot.id).then(()=>listRecoverySnapshots(namespace)).then(setRecoverySnapshots)}}>删除</button></div></div>)}</div>:<p className="muted-text">目前没有迁移前或损坏数据副本。</p>}
     </SettingsSection>
@@ -2575,5 +2649,7 @@ function SettingsPage({ sessionUserId, sessionEmail, cloudMessage, onCloudUpload
 function SettingsSection({title,description,children}:{title:string;description:string;children:React.ReactNode}){return <section className="settings-section"><div><h2>{title}</h2><p>{description}</p></div><div>{children}</div></section>}
 function Toggle({checked,onChange,label}:{checked:boolean;onChange:(v:boolean)=>void;label:string}){return <label className="switch-row"><button type="button" role="switch" aria-checked={checked} aria-label={label} className={`switch ${checked?'on':''}`} onClick={()=>onChange(!checked)}><i/></button><span>{label}</span></label>}
 function EmptyState({title,text}:{title:string;text:string}){return <div className="empty-state"><CheckCircle2 size={30}/><h3>{title}</h3><p>{text}</p></div>}
-function downloadBlob(content:string,name:string,type:string){const blob=new Blob([content],{type});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=name;a.click();URL.revokeObjectURL(url)}
+function downloadBlob(content: string, name: string, type: string) {
+  void saveDocument(name, new Blob([content], { type }))
+}
 function csvEscape(v:string){return `"${v.replaceAll('"','""')}"`}

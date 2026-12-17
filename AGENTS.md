@@ -14,5 +14,6 @@
 - 恢复顺序：先读 docs/PROGRESS.md、ROADMAP.md、DECISIONS.md、TESTING.md、MIGRATION.md 和最近 Git 记录，再核实实际工作树。总纲位于 study-planner-development-kit/；历史交接和规划不改变阶段顺序。
 - 每项有独立意义的任务单独编号、分支、自审、测试、Conventional Commit、授权推送。检查正确性、数据、兼容、性能、稳定性、维护性、自动化测试、平台及许可证。通过验收再合入 main；按 SemVer 归档，Release 单独取得授权。
 - upstream 只读；origin 仅为已确认的用户 Fork。不得上传本机路径、个人记录、密钥、真实迁移样本或原始诊断日志。只在隔离数据、端口和浏览器配置下测试；不要停止用户服务或改动日常客户端。
-- 保持产品名「学习计划」、原项目 App、横屏、居中弹窗及点外关闭；保留任务/任务组/目标区别、手动排期、计时和历史。禁止用实验版 LocalWorkspace 替换。当前只做 0、1，未获新指示不得开始阶段 2。
+- 保持产品名「序进XUJIN」（原「学习计划」）、原应用标识、横屏、居中弹窗及点外关闭；保留任务/任务组/目标区别、手动排期、计时和历史。禁止用实验版 LocalWorkspace 替换。当前只做 0、1，未获新指示不得开始阶段 2。
 - 同步维护 README、ROADMAP、CHANGELOG、ARCHITECTURE、DECISIONS、TESTING、MIGRATION、进度及真实 GitHub 交付状态。每阶段报告列出验证、问题、回滚、产物及授权条件。
+- 已切换的 Mac 以独立版 WKWebView 为唯一日常数据源。旧 CSV、Chrome 缓存和 plan CLI 不与其同步，不可用来改现行计划或重放迁移。同标识副本可能共享日常数据，回归必须使用隔离标识及 profile。

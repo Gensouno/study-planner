@@ -1,3 +1,4 @@
+import { saveDocument } from '../platform/documents'
 import type { AppState, Assignment, TaskGroup } from '../types'
 import { dateRange, dayTypeLabel, fmtDate, fmtWeekday, getCapacity, getDayConfig, minutesText, shiftDate, todayISO } from './date'
 import { isVisibleGroup, taskCategory } from './task-display'
@@ -274,17 +275,6 @@ export function buildTaskTableSvg(state: AppState, range: ExportRange, columns: 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${xml(range.start)} 至 ${xml(range.end)} 任务清单"><rect width="100%" height="100%" fill="#f5f7fb"/><rect x="${margin}" y="${margin}" width="${contentWidth}" height="${height - margin * 2}" rx="22" fill="#ffffff" stroke="#dfe6ef"/><text x="${margin + 24}" y="${margin + 40}" font-size="28" font-weight="800" fill="#172033">任务清单</text><text x="${margin + 24}" y="${margin + 70}" font-size="13" fill="#68758a">${xml(state.settings.planName)} · ${xml(range.start)} 至 ${xml(range.end)}</text><text x="${margin + contentWidth - 24}" y="${margin + 40}" text-anchor="end" font-size="15" font-weight="750" fill="#2563eb">共 ${assignments.length} 项</text><text x="${margin + contentWidth - 24}" y="${margin + 69}" text-anchor="end" font-size="12" fill="#68758a">已完成 ${completed} · 部分完成 ${partial} · 未完成 ${Math.max(0, assignments.length - completed - partial)}</text><rect x="${margin}" y="${tableTop}" width="${contentWidth}" height="${headerHeight}" fill="#f1f5fa"/>${headerCells.join('')}${bodyCells.join('')}${emptyState}<text x="${margin + 24}" y="${footerY}" font-size="11" fill="#8a97aa">生成于 ${xml(new Date().toLocaleString('zh-CN'))} · 数据仅在本机处理</text></svg>`
 }
 
-function downloadBlobFile(filename: string, blob: Blob) {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-
 export function downloadSvgAsPng(filename: string, svg: string) {
   return new Promise<boolean>((resolve, reject) => {
     const match = /viewBox="0 0 (\d+(?:\.\d+)?) (\d+(?:\.\d+)?)"/.exec(svg)
@@ -312,8 +302,7 @@ export function downloadSvgAsPng(filename: string, svg: string) {
             reject(new Error('图片生成失败。'))
             return
           }
-          downloadBlobFile(filename, blob)
-          resolve(true)
+          resolve(saveDocument(filename, blob))
         }, 'image/png')
       } catch (error) {
         URL.revokeObjectURL(url)
@@ -1080,14 +1069,7 @@ export function exportRangeSummary(state: AppState, range: ExportRange) {
 
 export function downloadTextFile(filename: string, content: string, mimeType: string) {
   const blob = new Blob([content], { type: `${mimeType};charset=utf-8` })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  return saveDocument(filename, blob)
 }
 
 export function safeExportName(value: string) {

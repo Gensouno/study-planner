@@ -3,7 +3,10 @@ import type { AppState } from '../types'
 import { loadTableCache, saveTableCache, type TableCache } from './db'
 import { appStateIngressSchema } from './state-schema'
 
-export const localTables = import.meta.env.MODE === 'local-api' || import.meta.env.MODE === 'local-offline'
+import { desktop } from '../platform/desktop'
+import { buildBlankState } from './seed'
+
+export const localTables = desktop || import.meta.env.MODE === 'local-api' || import.meta.env.MODE === 'local-offline'
 const fallback = import.meta.env.MODE === 'local-offline'
 
 export interface TableHistory { id: string; createdAt: string; reason: string; taskCount: number }
@@ -69,6 +72,15 @@ class TableSession {
       if (this.stopped) return
       if (this.cache && !appStateIngressSchema.safeParse(this.cache.state).success) {
         throw new Error('离线副本格式异常，已暂停同步。请先检查浏览器数据。')
+      }
+      if (desktop) {
+        // The single native window owns a separate WKWebView IndexedDB.
+        // Never bootstrap it from Chrome, a remote service or the user's CSV.
+        this.cache ??= { revision: 'desktop', state: buildBlankState(), dirty: false, directory: '' }
+        this.adopt(this.cache.state)
+        window.addEventListener('beforeunload', this.warn)
+        this.status('synced')
+        return
       }
       if (this.cache) this.adopt(this.cache.state)
       window.addEventListener('beforeunload', this.warn)
@@ -151,6 +163,15 @@ class TableSession {
 
   private async save() {
     const snapshot = this.cache!
+    if (desktop) {
+      const saved = { ...snapshot, dirty: false }
+      await saveTableCache(saved)
+      if (snapshot === this.cache) {
+        this.cache = saved
+        this.pendingCache = false
+      }
+      return
+    }
     // Journal the exact base revision with the draft before attempting I/O.
     await saveTableCache(snapshot)
     if (snapshot !== this.cache || this.stopped) return
@@ -170,7 +191,10 @@ class TableSession {
     this.busy = true
     this.changed = false
     try {
-      if (action === 'restore') {
+      if (desktop) {
+        if (action === 'reload') { window.location.reload(); return }
+        if (this.cache?.dirty) await this.save()
+      } else if (action === 'restore') {
         if (this.cache?.dirty) throw new Error('请先处理未同步的修改。')
         const revision = this.invalidRevision ?? this.cache?.revision
         if (!revision) throw new Error('请先重新读取表格。')
@@ -212,7 +236,7 @@ export function useLocalPlanApi(adopt: (state: AppState) => void) {
     queueMicrotask(async () => {
       if (signal.aborted) return
       try {
-        await navigator.locks.request('study-planner:tables', { signal }, async () => {
+        const start = async () => {
           if (signal.aborted) return
           window.clearTimeout(notice)
           report({ mode: 'loading' })
@@ -220,7 +244,11 @@ export function useLocalPlanApi(adopt: (state: AppState) => void) {
           session.current = new TableSession(adopt, report)
           void session.current.start()
           await lifetime
-        })
+        }
+        // Native single-instance enforcement is independent of Web Locks,
+        // which are not available on every WebKit custom scheme.
+        if (desktop) await start()
+        else await navigator.locks.request('study-planner:tables', { signal }, start)
       } catch (error) {
         window.clearTimeout(notice)
         if (!signal.aborted) report({ mode: 'error', message: String(error) })

@@ -5,6 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:desktop": "vite --config vite.config.ts --mode desktop --host 127.0.0.1 --port 1420 --strictPort",
+    "build:desktop": "tsc -p tsconfig.app.json && vite build --config vite.config.ts --mode desktop",
+    "desktop:dev": "tauri dev --config src-tauri/dev.json",
+    "test:wk": "npm run build:desktop && cargo build --manifest-path src-tauri/Cargo.toml --release --features custom-protocol --example wk && node scripts/test-wk.mjs",
+    "desktop:build": "tauri build --ci --no-sign --bundles app,dmg",
     "build:offline": "vite build --mode local-offline",
     "local": "vite --mode local-api --host 127.0.0.1 --port 5186 --strictPort",
     "plan": "node scripts/plan.mjs",
@@ -31,6 +36,7 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.52.1",
+    "@tauri-apps/api": "^2.13.0",
     "@vercel/analytics": "^2.0.1",
     "date-fns": "^4.1.0",
     "idb": "^8.0.3",
@@ -42,6 +48,7 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
     "@testing-library/jest-dom": "^7.0.0",
     "@testing-library/react": "^16.3.2",
     "@types/react": "^18.3.23",

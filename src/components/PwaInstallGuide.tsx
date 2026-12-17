@@ -91,7 +91,7 @@ export function PwaInstallGuideContent({ platform = installPlatform(), compact =
       <article className={`pwa-guide-platform ${platform === 'ios' ? 'is-current' : ''}`}>
         <div className="pwa-guide-platform-title"><PlatformIcon/><div><strong>iPhone / iPad</strong><span>Safari</span></div></div>
         <ol>
-          <li><b>1</b><span>用 Safari 打开学习计划网站。</span></li>
+          <li><b>1</b><span>用 Safari 打开序进XUJIN网站。</span></li>
           <li><b>2</b><span>点浏览器的“共享”按钮，再向下找到“添加到主屏幕”。</span></li>
           <li><b>3</b><span>如有“作为网页 App 打开”，保持开启，然后点“添加”。</span></li>
         </ol>
@@ -103,7 +103,7 @@ export function PwaInstallGuideContent({ platform = installPlatform(), compact =
       <article className={`pwa-guide-platform ${platform === 'android' ? 'is-current' : ''}`}>
         <div className="pwa-guide-platform-title"><PlatformIcon/><div><strong>Android</strong><span>Chrome</span></div></div>
         <ol>
-          <li><b>1</b><span>用 Chrome 打开学习计划网站。</span></li>
+          <li><b>1</b><span>用 Chrome 打开序进XUJIN网站。</span></li>
           <li><b>2</b><span>点右上角“⋮”菜单，选择“安装应用”或“添加到主屏幕”。</span></li>
           <li><b>3</b><span>在系统安装框中确认“安装”。</span></li>
         </ol>
@@ -114,7 +114,7 @@ export function PwaInstallGuideContent({ platform = installPlatform(), compact =
       <article className={`pwa-guide-platform ${platform === 'desktop' ? 'is-current' : ''}`}>
         <div className="pwa-guide-platform-title"><PlatformIcon/><div><strong>Windows / Mac</strong><span>Chrome / Edge</span></div></div>
         <ol>
-          <li><b>1</b><span>打开学习计划网站，查看地址栏右侧是否出现安装图标。</span></li>
+          <li><b>1</b><span>打开序进XUJIN网站，查看地址栏右侧是否出现安装图标。</span></li>
           <li><b>2</b><span>没有图标时，打开浏览器菜单，选择“将网页安装为应用 / 安装应用”。</span></li>
           <li><b>3</b><span>确认安装后，可以从桌面、Dock 或开始菜单直接打开。</span></li>
         </ol>
@@ -129,7 +129,7 @@ export function PwaInstallGuideContent({ platform = installPlatform(), compact =
 export function PwaInstallGuideSection() {
   const platform = useMemo(() => installPlatform(), [])
   return <section className="guide-section pwa-guide-section" id="install-app">
-    <div className="guide-section-heading"><div><span className="guide-eyebrow">更像 App 一样使用</span><h3>添加到主屏幕</h3><p>如果你经常用学习计划，建议安装到主屏幕。以后可以直接点图标打开，不用每次从浏览器标签页里找。</p></div></div>
+    <div className="guide-section-heading"><div><span className="guide-eyebrow">更像 App 一样使用</span><h3>添加到主屏幕</h3><p>如果你经常用序进XUJIN，建议安装到主屏幕。以后可以直接点图标打开，不用每次从浏览器标签页里找。</p></div></div>
     <PwaInstallGuideContent platform={platform}/>
   </section>
 }
@@ -274,7 +274,7 @@ export function PwaInstallPrompt() {
 
     {guideOpen && <Backdrop className="pwa-guide-modal-backdrop" onClose={() => setGuideOpen(false)}>
       <section className="pwa-guide-modal" role="dialog" aria-modal="true" aria-label="添加到主屏幕教程">
-        <div className="pwa-guide-modal-head"><div><span>安装学习计划</span><strong>把网站放到主屏幕 / 桌面</strong></div><button type="button" aria-label="关闭安装教程" onClick={() => setGuideOpen(false)}><X size={19}/></button></div>
+        <div className="pwa-guide-modal-head"><div><span>安装序进XUJIN</span><strong>把网站放到主屏幕 / 桌面</strong></div><button type="button" aria-label="关闭安装教程" onClick={() => setGuideOpen(false)}><X size={19}/></button></div>
         <PwaInstallGuideContent platform={platform}/>
         <div className="pwa-guide-modal-actions">
           {deferredPrompt && <button type="button" className="primary-button" disabled={installing} onClick={() => void install()}><Download size={15}/>{installing ? '正在打开…' : '直接安装'}</button>}
